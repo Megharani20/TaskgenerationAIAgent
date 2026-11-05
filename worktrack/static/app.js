@@ -99,8 +99,18 @@ createApp({
         ...(options.headers || {}),
         'X-Access-Token': 'worktrack-session-auth'
       };
-      return await fetch(url, options);
+      const res = await fetch(url, options);
+      if (!res.ok) {
+        let msg = `HTTP Error ${res.status}`;
+        try {
+          const errData = await res.json();
+          if (errData.detail) msg = errData.detail;
+        } catch (_) {}
+        throw new Error(msg);
+      }
+      return res;
     };
+
 
     // Fetch Tasks & Daily Report
     const loadTasks = async () => {
