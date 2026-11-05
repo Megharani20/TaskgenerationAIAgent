@@ -145,7 +145,90 @@ def upsert_task_from_sync(task_data: Dict[str, Any]) -> Optional[int]:
         conn.close()
         return task_id
 
-def get_tasks_by_date(date_str: str, include_archived: bool = False) -> List[Dict[str, Any]]:
+def is_task_permitted(task: Dict[str, Any], perms: Optional[Dict[str, Any]] = None) -> bool:
+    if perms is None:
+        perms = get_system_permissions()
+
+    # Always keep manual tasks or tasks edited by user
+    if task.get("is_manual") or task.get("is_edited"):
+        return True
+
+    sources = task.get("sources") or {}
+    source_type = sources.get("type", "")
+
+    # Check source type permissions
+    if source_type == "antigravity_conversation":
+        if not perms.get("allow_antigravity", True):
+            return False
+
+    elif source_type == "git_commit":
+        if not perms.get("allow_git", True):
+            return False
+
+    elif source_type in ["git_working_tree", "local_file_change"]:
+        if not perms.get("allow_local_files", True):
+            return False
+
+    # Check monitored folders restriction
+    monitored_folders = perms.get("monitored_folders") or []
+    if monitored_folders and source_type in ["git_commit", "git_working_tree", "local_file_change"]:
+        repo_path = sources.get("repo_path") or ""
+        repo_name = sources.get("repo") or ""
+        files = sources.get("files") or sources.get("files_changed") or sources.get("uncommitted_files") or []
+
+        matches_folder = False
+        for folder in monitored_folders:
+            if not folder:
+                continue
+            folder_clean = os.path.abspath(os.path.expanduser(folder)).lower()
+            if repo_path:
+                rp_clean = os.path.abspath(os.path.expanduser(repo_path)).lower()
+                if rp_clean.startswith(folder_clean) or folder_clean.startswith(rp_clean):
+                    matches_folder = True
+                    break
+            folder_base = os.path.basename(folder_clean)
+            if folder_base and (folder_base in repo_name.lower() or folder_base in task.get("project_name", "").lower()):
+                matches_folder = True
+                break
+            for f in files:
+                f_abs = os.path.abspath(f).lower()
+                if f_abs.startswith(folder_clean) or folder_clean in f_abs:
+                    matches_folder = True
+                    break
+            if matches_folder:
+                break
+
+        if not matches_folder:
+            return False
+
+    return True
+
+def cleanup_unpermitted_tasks_for_date(date_str: str):
+    """
+    Cleans up auto-synced tasks for date_str that do not match active permissions.
+    """
+    perms = get_system_permissions()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, sources, is_manual, is_edited, project_name FROM tasks WHERE task_date = ?", (date_str,))
+    rows = cursor.fetchall()
+    to_delete = []
+    for r in rows:
+        d = dict(r)
+        if d.get("sources"):
+            try:
+                d["sources"] = json.loads(d["sources"])
+            except:
+                pass
+        if not is_task_permitted(d, perms):
+            to_delete.append(d["id"])
+
+    if to_delete:
+        cursor.execute(f"DELETE FROM tasks WHERE id IN ({','.join('?' for _ in to_delete)})", to_delete)
+        conn.commit()
+    conn.close()
+
+def get_tasks_by_date(date_str: str, include_archived: bool = False, apply_permissions: bool = True) -> List[Dict[str, Any]]:
     conn = get_db_connection()
     cursor = conn.cursor()
     query = "SELECT * FROM tasks WHERE task_date = ?"
@@ -158,6 +241,8 @@ def get_tasks_by_date(date_str: str, include_archived: bool = False) -> List[Dic
     rows = cursor.fetchall()
     conn.close()
 
+    perms = get_system_permissions() if apply_permissions else {}
+
     tasks = []
     for r in rows:
         d = dict(r)
@@ -166,10 +251,11 @@ def get_tasks_by_date(date_str: str, include_archived: bool = False) -> List[Dic
                 d["sources"] = json.loads(d["sources"])
             except:
                 pass
-        tasks.append(d)
+        if not apply_permissions or is_task_permitted(d, perms):
+            tasks.append(d)
     return tasks
 
-def get_tasks_in_range(start_date: str, end_date: str, include_archived: bool = False) -> List[Dict[str, Any]]:
+def get_tasks_in_range(start_date: str, end_date: str, include_archived: bool = False, apply_permissions: bool = True) -> List[Dict[str, Any]]:
     conn = get_db_connection()
     cursor = conn.cursor()
     query = "SELECT * FROM tasks WHERE task_date >= ? AND task_date <= ?"
@@ -182,6 +268,8 @@ def get_tasks_in_range(start_date: str, end_date: str, include_archived: bool = 
     rows = cursor.fetchall()
     conn.close()
 
+    perms = get_system_permissions() if apply_permissions else {}
+
     tasks = []
     for r in rows:
         d = dict(r)
@@ -190,8 +278,10 @@ def get_tasks_in_range(start_date: str, end_date: str, include_archived: bool = 
                 d["sources"] = json.loads(d["sources"])
             except:
                 pass
-        tasks.append(d)
+        if not apply_permissions or is_task_permitted(d, perms):
+            tasks.append(d)
     return tasks
+
 
 def update_task_user_edit(task_id: int, updates: Dict[str, Any]) -> bool:
     conn = get_db_connection()
@@ -359,21 +449,19 @@ def get_system_permissions() -> Dict[str, Any]:
     allow_local_files = get_setting("allow_local_files", "true") == "true"
     author_name = get_setting("author_name", detected_user)
 
-    folders_raw = get_setting("monitored_folders", "")
-    monitored_folders = []
-    if folders_raw:
+    folders_raw = get_setting("monitored_folders", None)
+    if folders_raw is not None:
         try:
             monitored_folders = json.loads(folders_raw)
         except Exception:
             monitored_folders = []
-
-    # If no folders configured yet, suggest common development paths on this machine
-    if not monitored_folders:
+    else:
+        # First-time only suggestions
+        monitored_folders = []
         candidates = [
             os.path.expanduser("~/Documents"),
             os.path.expanduser("~/Projects"),
             os.path.expanduser("~/workspace"),
-            os.path.expanduser("~/Desktop"),
             os.getcwd()
         ]
         seen = set()
@@ -381,6 +469,7 @@ def get_system_permissions() -> Dict[str, Any]:
             if os.path.exists(c) and c not in seen:
                 seen.add(c)
                 monitored_folders.append(c)
+
 
     return {
         "permission_granted": permission_granted,

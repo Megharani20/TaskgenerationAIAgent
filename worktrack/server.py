@@ -21,8 +21,10 @@ from worktrack.database import (
     save_weekly_report,
     get_system_permissions,
     save_system_permissions,
-    reset_system_permissions
+    reset_system_permissions,
+    cleanup_unpermitted_tasks_for_date
 )
+
 from worktrack.scheduler.runner import WorkTrackRunner
 from worktrack.reports.excel_generator import ExcelReportGenerator
 from worktrack.reports.markdown_generator import MarkdownReportGenerator
@@ -130,7 +132,10 @@ def update_permissions(perms_in: PermissionsUpdateRequest):
     Saves granular system access permissions and folder scopes.
     """
     save_system_permissions(perms_in.dict())
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    cleanup_unpermitted_tasks_for_date(today_str)
     return {"message": "Permissions updated successfully", "permissions": get_system_permissions()}
+
 
 @app.post("/api/permissions/reset")
 def reset_permissions():

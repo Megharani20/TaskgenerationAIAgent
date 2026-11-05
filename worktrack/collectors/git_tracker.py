@@ -17,42 +17,46 @@ class GitTracker:
         found = []
         seen_paths = set()
 
+        def check_repo(path: str, name: str):
+            if path in seen_paths or not os.path.isdir(path):
+                return
+            git_dir = os.path.join(path, ".git")
+            if os.path.exists(git_dir):
+                seen_paths.add(path)
+                found.append({
+                    "name": name,
+                    "path": path,
+                    "type": "standalone"
+                })
+            # Also check if it's a bench folder containing apps/*
+            apps_dir = os.path.join(path, "apps")
+            if os.path.exists(apps_dir) and os.path.isdir(apps_dir):
+                try:
+                    for app_entry in os.scandir(apps_dir):
+                        if app_entry.is_dir() and not app_entry.name.startswith("."):
+                            app_git = os.path.join(app_entry.path, ".git")
+                            if os.path.exists(app_git) and app_entry.path not in seen_paths:
+                                seen_paths.add(app_entry.path)
+                                found.append({
+                                    "name": f"{name}/{app_entry.name}",
+                                    "path": app_entry.path,
+                                    "type": "bench_app"
+                                })
+                except Exception:
+                    pass
+
         for root in self.scan_roots:
             if not os.path.exists(root):
                 continue
+            # 1. Check if root itself is a repo or bench
+            check_repo(root, os.path.basename(root) or root)
+
+            # 2. Check direct children
             try:
                 for entry in os.scandir(root):
                     if not entry.is_dir() or entry.name.startswith("."):
                         continue
-                    
-                    full_path = entry.path
-
-                    # Check if root itself is a git repo
-                    if os.path.exists(os.path.join(full_path, ".git")):
-                        if full_path not in seen_paths:
-                            seen_paths.add(full_path)
-                            found.append({
-                                "name": entry.name,
-                                "path": full_path,
-                                "type": "standalone"
-                            })
-
-                    # If it's a bench or multi-app directory, check apps/*
-                    apps_dir = os.path.join(full_path, "apps")
-                    if os.path.exists(apps_dir) and os.path.isdir(apps_dir):
-                        try:
-                            for app_entry in os.scandir(apps_dir):
-                                if app_entry.is_dir() and not app_entry.name.startswith("."):
-                                    app_git = os.path.join(app_entry.path, ".git")
-                                    if os.path.exists(app_git) and app_entry.path not in seen_paths:
-                                        seen_paths.add(app_entry.path)
-                                        found.append({
-                                            "name": f"{entry.name}/{app_entry.name}",
-                                            "path": app_entry.path,
-                                            "type": "bench_app"
-                                        })
-                        except Exception:
-                            pass
+                    check_repo(entry.path, entry.name)
             except Exception:
                 pass
 
@@ -123,9 +127,24 @@ class GitTracker:
                     chash, author, email, adate, subject = lines[0], lines[1], lines[2], lines[3], lines[4]
                     
                     # Check author match
-                    author_match = any(a.lower() in author.lower() for a in self.authors)
-                    # If authors list is empty or matches, include it
-                    if author_match or not self.authors:
+                    author_match = True
+                    if self.authors and any(a.strip() for a in self.authors):
+                        author_match = False
+                        c_author_clean = "".join(author.lower().split())
+                        c_email_clean = email.lower()
+                        for a in self.authors:
+                            a_clean = "".join(a.lower().split())
+                            if not a_clean:
+                                continue
+                            if (a_clean in c_author_clean or 
+                                c_author_clean in a_clean or 
+                                a.lower() in author.lower() or 
+                                a.lower() in c_email_clean or
+                                any(part in author.lower() for part in a.lower().split() if len(part) >= 3)):
+                                author_match = True
+                                break
+
+                    if author_match:
                         # Get modified files for this commit
                         files = self._get_commit_files(repo_path, chash)
                         commits.append({
@@ -134,8 +153,10 @@ class GitTracker:
                             "author": author,
                             "date": adate,
                             "message": subject,
-                            "files_changed": files
+                            "files_changed": files,
+                            "repo_path": repo_path
                         })
+
         except Exception:
             pass
         return commits

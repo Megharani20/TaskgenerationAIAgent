@@ -12,8 +12,10 @@ from worktrack.database import (
     get_tasks_by_date,
     get_tasks_in_range,
     save_daily_report,
-    save_weekly_report
+    save_weekly_report,
+    cleanup_unpermitted_tasks_for_date
 )
+
 from worktrack.config import DEFAULT_SCAN_ROOTS
 
 class WorkTrackRunner:
@@ -62,15 +64,19 @@ class WorkTrackRunner:
         # 2. Synthesize
         raw_tasks = self.task_synthesizer.synthesize(target_date, convs, git_acts, file_acts)
 
-        # 3. Upsert into database
+        # 3. Clean up any previous tasks that are no longer permitted
+        cleanup_unpermitted_tasks_for_date(target_date)
+
+        # 4. Upsert fresh permitted tasks into database
         synced_count = 0
         for task in raw_tasks:
             upsert_task_from_sync(task)
             synced_count += 1
 
-        # 4. Generate or update Draft Daily Report
+        # 5. Generate or update Draft Daily Report based strictly on permitted tasks
         all_tasks = get_tasks_by_date(target_date)
         ai_summary = self.ai_client.summarize_day(all_tasks, target_date)
+
 
         stats = {
             "total_tasks": len(all_tasks),

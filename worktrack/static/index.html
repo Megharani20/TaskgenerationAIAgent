@@ -158,27 +158,41 @@
 
           <!-- Monitored Folders Scope -->
           <div class="bg-slate-900/60 p-4 rounded-xl border border-slate-700/70 space-y-2">
-            <label class="block text-xs font-semibold text-slate-300">📁 Monitored Project Folders on This Machine</label>
+            <div class="flex items-center justify-between">
+              <label class="block text-xs font-semibold text-slate-300">📁 Monitored Project Folders on This Machine</label>
+              <button 
+                v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0"
+                @click="clearAllMonitoredFolders" 
+                type="button" 
+                class="text-[11px] text-rose-400 hover:text-rose-300 underline font-medium">
+                Clear All
+              </button>
+            </div>
             <div class="flex gap-2">
               <input 
                 v-model="permsModal.newFolder" 
+                @keydown.enter.prevent="addMonitoredFolder"
                 type="text" 
-                placeholder="/home/username/projects" 
+                placeholder="e.g. /home/shiid/abdm-bench" 
                 class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
               <button 
                 @click="addMonitoredFolder" 
                 type="button"
-                class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white text-xs font-medium rounded-lg">
+                class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition active:scale-95 shadow-sm">
                 + Add Folder
               </button>
             </div>
-            <div v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0" class="space-y-1.5 max-h-32 overflow-y-auto pt-1">
+            <div v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0" class="space-y-1.5 max-h-36 overflow-y-auto pt-1">
               <div v-for="(folder, idx) in permsModal.form.monitored_folders" :key="idx" class="flex items-center justify-between bg-slate-950 px-3 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-800">
                 <span class="truncate font-mono">{{ folder }}</span>
-                <button @click="removeMonitoredFolder(idx)" type="button" class="text-rose-400 hover:text-rose-300 ml-2 font-bold">✕</button>
+                <button @click="removeMonitoredFolder(idx)" type="button" class="text-rose-400 hover:text-rose-300 ml-2 font-bold px-1.5 py-0.5 rounded hover:bg-rose-950/40">✕</button>
               </div>
             </div>
+            <span v-else class="text-[11px] text-amber-400/90 block pt-1">
+              ⚠️ No folders added. Type your project folder path above (e.g. <code class="bg-slate-950 px-1 py-0.5 rounded text-white font-mono">/home/shiid/abdm-bench</code>) and click "+ Add Folder".
+            </span>
           </div>
+
 
           <!-- Action Button -->
           <button 
@@ -584,28 +598,40 @@
           </div>
 
           <!-- Specific Monitored Folders -->
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">Custom Monitored Project Folders (Optional)</label>
-            <div class="flex gap-2 mb-2">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="block text-xs font-semibold text-slate-300">Custom Monitored Project Folders (Optional)</label>
+              <button 
+                v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0"
+                @click="clearAllMonitoredFolders" 
+                type="button" 
+                class="text-[11px] text-rose-400 hover:text-rose-300 underline font-medium">
+                Clear All
+              </button>
+            </div>
+            <div class="flex gap-2">
               <input 
                 v-model="permsModal.newFolder" 
+                @keydown.enter.prevent="addMonitoredFolder"
                 type="text" 
-                placeholder="/home/username/my-project" 
+                placeholder="e.g. /home/shiid/abdm-bench" 
                 class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
               <button 
                 @click="addMonitoredFolder" 
-                class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white text-xs font-medium rounded-lg">
+                type="button"
+                class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition active:scale-95 shadow-sm">
                 + Add Folder
               </button>
             </div>
-            <div v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0" class="space-y-1 max-h-24 overflow-y-auto">
-              <div v-for="(folder, idx) in permsModal.form.monitored_folders" :key="idx" class="flex items-center justify-between bg-slate-900/60 px-2.5 py-1 rounded text-[11px] text-slate-300 border border-slate-800">
+            <div v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0" class="space-y-1.5 max-h-32 overflow-y-auto pt-1">
+              <div v-for="(folder, idx) in permsModal.form.monitored_folders" :key="idx" class="flex items-center justify-between bg-slate-900/60 px-2.5 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-800">
                 <span class="truncate font-mono">{{ folder }}</span>
-                <button @click="removeMonitoredFolder(idx)" class="text-rose-400 hover:text-rose-300 ml-2">✕</button>
+                <button @click="removeMonitoredFolder(idx)" type="button" class="text-rose-400 hover:text-rose-300 ml-2 font-bold px-1.5 py-0.5 rounded hover:bg-rose-950/40">✕</button>
               </div>
             </div>
-            <span v-else class="text-[10px] text-slate-500 block">Default: Automatically scans all development projects on this system.</span>
+            <span v-else class="text-[11px] text-slate-400 block pt-0.5">Default: Automatically scans all projects on this system.</span>
           </div>
+
         </div>
 
         <div class="flex justify-end gap-3 pt-3 border-t border-slate-700">

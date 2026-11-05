@@ -40,6 +40,7 @@ class TaskSynthesizer:
                         "type": "git_commit",
                         "commit_hash": commit["hash"],
                         "repo": repo_name,
+                        "repo_path": git_act.get("repo_path", ""),
                         "branch": git_act.get("branch", ""),
                         "is_pushed": git_act.get("is_pushed", True),
                         "files": files[:8]
@@ -64,6 +65,7 @@ class TaskSynthesizer:
                     "sources": {
                         "type": "git_working_tree",
                         "repo": repo_name,
+                        "repo_path": git_act.get("repo_path", ""),
                         "branch": git_act.get("branch", ""),
                         "uncommitted_files": clean_files[:10]
                     }

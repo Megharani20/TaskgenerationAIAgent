@@ -258,10 +258,14 @@ createApp({
     };
 
     const addMonitoredFolder = () => {
-      const f = permsModal.value.newFolder.trim();
+      const f = (permsModal.value.newFolder || '').trim();
       if (!f) return;
+      if (!Array.isArray(permsModal.value.form.monitored_folders)) {
+        permsModal.value.form.monitored_folders = [];
+      }
       if (!permsModal.value.form.monitored_folders.includes(f)) {
         permsModal.value.form.monitored_folders.push(f);
+        showToast(`Added folder: ${f}`, 'success');
       }
       permsModal.value.newFolder = '';
     };
@@ -269,6 +273,12 @@ createApp({
     const removeMonitoredFolder = (idx) => {
       permsModal.value.form.monitored_folders.splice(idx, 1);
     };
+
+    const clearAllMonitoredFolders = () => {
+      permsModal.value.form.monitored_folders = [];
+      showToast('Cleared monitored folders', 'info');
+    };
+
 
     const grantPermissionsAndScan = async () => {
       syncing.value = true;
@@ -403,6 +413,7 @@ createApp({
       openPermissionsModal,
       addMonitoredFolder,
       removeMonitoredFolder,
+      clearAllMonitoredFolders,
       savePermissionsAndScan,
       deleteTask,
       weeklyData,
