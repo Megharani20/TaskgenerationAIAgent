@@ -259,15 +259,33 @@ createApp({
 
     const addMonitoredFolder = () => {
       const f = (permsModal.value.newFolder || '').trim();
-      if (!f) return;
+      if (!f) {
+        showToast('Please type a folder path first (e.g. /home/shiid/abdm-bench)', 'error');
+        return;
+      }
       if (!Array.isArray(permsModal.value.form.monitored_folders)) {
         permsModal.value.form.monitored_folders = [];
       }
-      if (!permsModal.value.form.monitored_folders.includes(f)) {
-        permsModal.value.form.monitored_folders.push(f);
-        showToast(`Added folder: ${f}`, 'success');
+      if (permsModal.value.form.monitored_folders.includes(f)) {
+        showToast('This folder is already in your monitored list', 'info');
+        permsModal.value.newFolder = '';
+        return;
       }
+      permsModal.value.form.monitored_folders.push(f);
       permsModal.value.newFolder = '';
+      showToast(`Added folder: ${f}`, 'success');
+    };
+
+    const addSuggestedFolder = (folderPath) => {
+      if (!Array.isArray(permsModal.value.form.monitored_folders)) {
+        permsModal.value.form.monitored_folders = [];
+      }
+      if (!permsModal.value.form.monitored_folders.includes(folderPath)) {
+        permsModal.value.form.monitored_folders.push(folderPath);
+        showToast(`Added: ${folderPath}`, 'success');
+      } else {
+        showToast('Folder already in monitored list', 'info');
+      }
     };
 
     const removeMonitoredFolder = (idx) => {
@@ -278,6 +296,22 @@ createApp({
       permsModal.value.form.monitored_folders = [];
       showToast('Cleared monitored folders', 'info');
     };
+
+    const pasteAndAddFolder = async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text && text.trim()) {
+          permsModal.value.newFolder = text.trim();
+          addMonitoredFolder();
+        } else {
+          showToast('Clipboard is empty. Copy a folder path first.', 'info');
+        }
+      } catch (err) {
+        showToast('Please paste the folder path directly into the input box.', 'info');
+      }
+    };
+
+
 
 
     const grantPermissionsAndScan = async () => {
@@ -412,8 +446,10 @@ createApp({
       permsModal,
       openPermissionsModal,
       addMonitoredFolder,
+      addSuggestedFolder,
       removeMonitoredFolder,
       clearAllMonitoredFolders,
+      pasteAndAddFolder,
       savePermissionsAndScan,
       deleteTask,
       weeklyData,

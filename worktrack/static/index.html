@@ -173,15 +173,23 @@
                 v-model="permsModal.newFolder" 
                 @keydown.enter.prevent="addMonitoredFolder"
                 type="text" 
-                placeholder="e.g. /home/shiid/abdm-bench" 
-                class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+                placeholder="Paste or type path (e.g. /home/shiid/abdm-bench)" 
+                class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+              <button 
+                @click="pasteAndAddFolder" 
+                type="button"
+                class="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-lg transition flex items-center gap-1 active:scale-95"
+                title="Paste path from clipboard">
+                <span>📋</span> Paste
+              </button>
               <button 
                 @click="addMonitoredFolder" 
                 type="button"
-                class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition active:scale-95 shadow-sm">
+                class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition active:scale-95 shadow-sm">
                 + Add Folder
               </button>
             </div>
+
             <div v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0" class="space-y-1.5 max-h-36 overflow-y-auto pt-1">
               <div v-for="(folder, idx) in permsModal.form.monitored_folders" :key="idx" class="flex items-center justify-between bg-slate-950 px-3 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-800">
                 <span class="truncate font-mono">{{ folder }}</span>
@@ -614,15 +622,23 @@
                 v-model="permsModal.newFolder" 
                 @keydown.enter.prevent="addMonitoredFolder"
                 type="text" 
-                placeholder="e.g. /home/shiid/abdm-bench" 
-                class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+                placeholder="Paste or type path (e.g. /home/shiid/abdm-bench)" 
+                class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+              <button 
+                @click="pasteAndAddFolder" 
+                type="button"
+                class="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-lg transition flex items-center gap-1 active:scale-95"
+                title="Paste path from clipboard">
+                <span>📋</span> Paste
+              </button>
               <button 
                 @click="addMonitoredFolder" 
                 type="button"
-                class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition active:scale-95 shadow-sm">
+                class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition active:scale-95 shadow-sm">
                 + Add Folder
               </button>
             </div>
+
             <div v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0" class="space-y-1.5 max-h-32 overflow-y-auto pt-1">
               <div v-for="(folder, idx) in permsModal.form.monitored_folders" :key="idx" class="flex items-center justify-between bg-slate-900/60 px-2.5 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-800">
                 <span class="truncate font-mono">{{ folder }}</span>
@@ -647,6 +663,8 @@
 
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=20261105_04"></script>
 </body>
+
+
 </html>
