@@ -15,19 +15,30 @@ ALLOWED_EXTENSIONS = {
 }
 
 class LocalFileScanner:
-    def __init__(self, watch_roots: List[str]):
-        self.watch_roots = watch_roots
+    def __init__(self, watch_roots: List[str] = None, enabled: bool = False):
+        self.watch_roots = watch_roots or []
+        self.enabled = enabled
 
     def get_modified_files_for_date(self, target_date: str) -> List[Dict[str, Any]]:
         """
-        Scans watch roots for code files modified on target_date (YYYY-MM-DD).
+        Scans authorized watch roots for code files modified on target_date (YYYY-MM-DD).
+        Strictly enforces that if enabled is False or watch_roots is empty,
+        no filesystem traversal or inspection occurs.
         """
+        if not self.enabled or not self.watch_roots:
+            return []
+
         results = []
         for root in self.watch_roots:
-            if not os.path.exists(root):
+            if not root or not os.path.exists(root):
                 continue
 
-            for dirpath, dirnames, filenames in os.walk(root):
+            # Safety check: Never walk entire root / or home directory without specific target
+            resolved_root = os.path.abspath(os.path.expanduser(root))
+            if resolved_root in ["/", os.path.expanduser("~")]:
+                continue
+
+            for dirpath, dirnames, filenames in os.walk(resolved_root):
                 # In-place filter out ignored directories
                 dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS and not d.startswith(".")]
 
@@ -41,12 +52,12 @@ class LocalFileScanner:
                         mtime = os.path.getmtime(full_path)
                         mdate = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d")
                         if mdate == target_date:
-                            rel = os.path.relpath(full_path, root)
+                            rel = os.path.relpath(full_path, resolved_root)
                             results.append({
                                 "file_name": fname,
                                 "rel_path": rel,
                                 "full_path": full_path,
-                                "root": os.path.basename(root),
+                                "root": os.path.basename(resolved_root),
                                 "modified_time": datetime.fromtimestamp(mtime).isoformat()
                             })
                     except Exception:

@@ -5,12 +5,17 @@ from typing import List, Dict, Any, Optional
 from worktrack.config import DEFAULT_SCAN_ROOTS, DEFAULT_GIT_AUTHORS
 
 class GitTracker:
-    def __init__(self, scan_roots: List[str] = None, authors: List[str] = None):
-        self.scan_roots = scan_roots or DEFAULT_SCAN_ROOTS
-        self.authors = authors or DEFAULT_GIT_AUTHORS
+    def __init__(self, scan_roots: List[str] = None, authors: List[str] = None, enabled: bool = False):
+        self.scan_roots = scan_roots if scan_roots is not None else DEFAULT_SCAN_ROOTS
+        self.authors = authors if authors is not None else DEFAULT_GIT_AUTHORS
+        self.enabled = enabled
         self._cached_repos: Optional[List[Dict[str, str]]] = None
 
     def discover_repositories(self, force_refresh: bool = False) -> List[Dict[str, str]]:
+        # Strictly enforce: if git access is disabled or no folders are authorized, do not scan anything!
+        if not self.enabled or not self.scan_roots:
+            return []
+
         if self._cached_repos and not force_refresh:
             return self._cached_repos
 
@@ -46,7 +51,7 @@ class GitTracker:
                     pass
 
         for root in self.scan_roots:
-            if not os.path.exists(root):
+            if not root or not os.path.exists(root):
                 continue
             # 1. Check if root itself is a repo or bench
             check_repo(root, os.path.basename(root) or root)
@@ -65,9 +70,12 @@ class GitTracker:
 
     def get_activity_for_date(self, target_date: str) -> List[Dict[str, Any]]:
         """
-        Scans all discovered repositories for commits and uncommitted changes on target_date.
-        target_date: 'YYYY-MM-DD'
+        Scans all authorized repositories for commits and uncommitted changes on target_date.
+        Never executes any git command if enabled is False or scan_roots is empty.
         """
+        if not self.enabled or not self.scan_roots:
+            return []
+
         repos = self.discover_repositories()
         results = []
 
@@ -103,10 +111,10 @@ class GitTracker:
         return results
 
     def _get_commits(self, repo_path: str, since: str, until: str) -> List[Dict[str, Any]]:
+        if not self.enabled:
+            return []
         commits = []
         try:
-            # We filter by date. Note: we don't strictly filter author by git flag so we don't miss commits
-            # if user name varies, but we check if author matches our known authors.
             cmd = [
                 "git", "-C", repo_path, "log",
                 f"--since={since}", f"--until={until}",
@@ -145,7 +153,6 @@ class GitTracker:
                                 break
 
                     if author_match:
-                        # Get modified files for this commit
                         files = self._get_commit_files(repo_path, chash)
                         commits.append({
                             "hash": chash[:8],
@@ -162,6 +169,8 @@ class GitTracker:
         return commits
 
     def _get_commit_files(self, repo_path: str, commit_hash: str) -> List[str]:
+        if not self.enabled:
+            return []
         try:
             res = subprocess.run(
                 ["git", "-C", repo_path, "diff-tree", "--no-commit-id", "--name-only", "-r", commit_hash],
@@ -174,6 +183,8 @@ class GitTracker:
         return []
 
     def _get_uncommitted_changes(self, repo_path: str, target_date: str) -> List[str]:
+        if not self.enabled:
+            return []
         try:
             res = subprocess.run(
                 ["git", "-C", repo_path, "status", "--porcelain"],
@@ -184,7 +195,6 @@ class GitTracker:
                 for line in res.stdout.strip().split("\n"):
                     if len(line) > 3:
                         filepath = line[3:].strip()
-                        # Handle renamed files "old -> new"
                         if " -> " in filepath:
                             filepath = filepath.split(" -> ")[-1].strip()
                         full_fpath = os.path.join(repo_path, filepath)
@@ -201,9 +211,10 @@ class GitTracker:
         return []
 
     def _get_branch_info(self, repo_path: str) -> Dict[str, Any]:
+        if not self.enabled:
+            return {"branch": "main", "is_pushed": True}
         info = {"branch": "main", "is_pushed": True}
         try:
-            # Current branch
             branch_res = subprocess.run(
                 ["git", "-C", repo_path, "rev-parse", "--abbrev-ref", "HEAD"],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5
@@ -211,7 +222,6 @@ class GitTracker:
             if branch_res.returncode == 0:
                 info["branch"] = branch_res.stdout.strip()
 
-            # Check upstream ahead/behind
             status_res = subprocess.run(
                 ["git", "-C", repo_path, "status", "-sb"],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5

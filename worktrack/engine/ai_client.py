@@ -9,12 +9,13 @@ class AIClient:
         self.api_key = api_key
         self.provider = provider
 
-    def summarize_day(self, tasks: List[Dict[str, Any]], date_str: str) -> Dict[str, Any]:
+    def summarize_day(self, tasks: List[Dict[str, Any]], date_str: str, ai_consent: bool = False) -> Dict[str, Any]:
         """
         Generates an executive summary and highlights of the day.
-        Uses Gemini API if API key is configured, else uses smart rule-based synthesis.
+        Privacy-First: Only calls external Gemini API if explicit ai_consent has been granted by the user.
+        Otherwise, 100% local rule-based synthesis is used without any network calls.
         """
-        if self.api_key and self.provider == "gemini":
+        if ai_consent and self.api_key and self.provider == "gemini":
             try:
                 return self._call_gemini_summary(tasks, date_str)
             except Exception:
@@ -23,6 +24,10 @@ class AIClient:
         return self._local_summary(tasks, date_str)
 
     def _local_summary(self, tasks: List[Dict[str, Any]], date_str: str) -> Dict[str, Any]:
+        """
+        100% offline, local rule-based summary synthesizer.
+        Zero data transmitted anywhere.
+        """
         if not tasks:
             return {
                 "summary": f"No development activity recorded for {date_str}.",
@@ -51,32 +56,49 @@ class AIClient:
         }
 
     def _call_gemini_summary(self, tasks: List[Dict[str, Any]], date_str: str) -> Dict[str, Any]:
+        """
+        Calls Gemini API only after user explicitly grants consent.
+        """
         url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={self.api_key}"
+        # Only send minimal metadata (title, category, project, status)
+        minimal_tasks = [
+            {"project": t.get("project_name"), "title": t.get("title"), "status": t.get("status")}
+            for t in tasks
+        ]
         prompt = f"""
 You are an executive daily work report assistant.
 Analyze these software engineering tasks performed on {date_str}:
-{json.dumps(tasks, indent=2)}
+{json.dumps(minimal_tasks, indent=2)}
 
 Generate:
-1. A concise, professional 2-3 sentence executive summary of the day's achievements.
-2. 3-5 bulleted highlights.
+1. A concise 2-sentence executive summary of the day's engineering accomplishments.
+2. 3-4 bullet point highlights.
 
-Respond ONLY in JSON format:
+Format your output strictly as valid JSON:
 {{
   "summary": "...",
   "highlights": "• ...\\n• ..."
 }}
 """
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"response_mime_type": "application/json"}
-        }
+        req_body = json.dumps({
+            "contents": [{
+                "parts": [{"text": prompt}]
+            }]
+        }).encode("utf-8")
+
         req = urllib.request.Request(
             url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"}
+            data=req_body,
+            headers={"Content-Type": "application/json"},
+            method="POST"
         )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            text = data["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(text)
+        with urllib.request.urlopen(req, timeout=12) as response:
+            res_data = json.loads(response.read().decode("utf-8"))
+            candidate_text = res_data["candidates"][0]["content"]["parts"][0]["text"]
+            clean_json = re.sub(r"^```json\s*", "", candidate_text.strip())
+            clean_json = re.sub(r"\s*```$", "", clean_json)
+            parsed = json.loads(clean_json)
+            return {
+                "summary": parsed.get("summary", ""),
+                "highlights": parsed.get("highlights", "")
+            }

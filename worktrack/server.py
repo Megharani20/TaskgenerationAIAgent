@@ -49,7 +49,7 @@ from starlette.requests import Request
 async def require_auth_middleware(request: Request, call_next):
     # Allow public endpoints (index page, static assets, health, auth verify, permissions)
     path = request.url.path
-    if (path in ["/", "/api/health", "/api/auth/verify", "/api/permissions", "/api/permissions/reset"] 
+    if (path in ["/", "/api/health", "/api/auth/verify", "/api/permissions", "/api/permissions/reset", "/api/permissions/cancel", "/api/permissions/system-info"] 
         or path.startswith("/static")):
         return await call_next(request)
 
@@ -120,10 +120,14 @@ def get_permissions():
     return get_system_permissions()
 
 class PermissionsUpdateRequest(BaseModel):
-    allow_antigravity: bool = True
-    allow_git: bool = True
-    allow_local_files: bool = True
+    onboarding_completed: Optional[bool] = True
+    permission_granted: Optional[bool] = True
+    allow_antigravity: Optional[bool] = False
+    allow_git: Optional[bool] = False
+    allow_local_files: Optional[bool] = False
+    ai_consent: Optional[bool] = False
     author_name: Optional[str] = ""
+    author_email: Optional[str] = ""
     monitored_folders: Optional[List[str]] = []
 
 @app.post("/api/permissions")
@@ -136,14 +140,20 @@ def update_permissions(perms_in: PermissionsUpdateRequest):
     cleanup_unpermitted_tasks_for_date(today_str)
     return {"message": "Permissions updated successfully", "permissions": get_system_permissions()}
 
-
 @app.post("/api/permissions/reset")
 def reset_permissions():
     """
-    Resets system permissions so user is prompted again.
+    Resets system permissions and onboarding so user is re-prompted.
     """
     reset_system_permissions()
     return {"message": "Permissions reset successfully", "permissions": get_system_permissions()}
+
+@app.post("/api/permissions/cancel")
+def cancel_permissions():
+    """
+    Cancels setup wizard without scanning.
+    """
+    return {"message": "Setup cancelled. No scanning performed.", "permissions": get_system_permissions()}
 
 @app.post("/api/sync")
 def trigger_sync(target_date: Optional[str] = None):

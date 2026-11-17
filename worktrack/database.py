@@ -1,9 +1,10 @@
 import os
 import sqlite3
 import json
+import subprocess
 from datetime import datetime
 from typing import List, Dict, Any, Optional
-from worktrack.config import DB_PATH
+from worktrack.config import DB_PATH, DATA_DIR, ANTIGRAVITY_DB_PATH, GEMINI_API_KEY
 
 def get_db_connection() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
@@ -120,7 +121,6 @@ def upsert_task_from_sync(task_data: Dict[str, Any]) -> Optional[int]:
         task_id = existing["id"]
         # If user touched this task or archived it, preserve user changes
         if existing["is_manual"] or existing["is_edited"] or existing["is_archived"]:
-            # Update only updated_at and optionally enrich sources without changing user text
             conn.close()
             return task_id
         else:
@@ -146,6 +146,10 @@ def upsert_task_from_sync(task_data: Dict[str, Any]) -> Optional[int]:
         return task_id
 
 def is_task_permitted(task: Dict[str, Any], perms: Optional[Dict[str, Any]] = None) -> bool:
+    """
+    Evaluates whether a task complies with active system permissions.
+    Always preserves manual/user-edited tasks (is_manual=1 or is_edited=1).
+    """
     if perms is None:
         perms = get_system_permissions()
 
@@ -153,25 +157,32 @@ def is_task_permitted(task: Dict[str, Any], perms: Optional[Dict[str, Any]] = No
     if task.get("is_manual") or task.get("is_edited"):
         return True
 
+    # If general permission is not granted, auto-synced tasks are not permitted
+    if not perms.get("permission_granted", False):
+        return False
+
     sources = task.get("sources") or {}
     source_type = sources.get("type", "")
 
     # Check source type permissions
     if source_type == "antigravity_conversation":
-        if not perms.get("allow_antigravity", True):
+        if not perms.get("allow_antigravity", False):
             return False
 
     elif source_type == "git_commit":
-        if not perms.get("allow_git", True):
+        if not perms.get("allow_git", False):
             return False
 
     elif source_type in ["git_working_tree", "local_file_change"]:
-        if not perms.get("allow_local_files", True):
+        if not perms.get("allow_local_files", False):
             return False
 
-    # Check monitored folders restriction
+    # Check monitored folders restriction for git and file activities
     monitored_folders = perms.get("monitored_folders") or []
-    if monitored_folders and source_type in ["git_commit", "git_working_tree", "local_file_change"]:
+    if source_type in ["git_commit", "git_working_tree", "local_file_change"]:
+        if not monitored_folders:
+            return False
+
         repo_path = sources.get("repo_path") or ""
         repo_name = sources.get("repo") or ""
         files = sources.get("files") or sources.get("files_changed") or sources.get("uncommitted_files") or []
@@ -206,6 +217,7 @@ def is_task_permitted(task: Dict[str, Any], perms: Optional[Dict[str, Any]] = No
 def cleanup_unpermitted_tasks_for_date(date_str: str):
     """
     Cleans up auto-synced tasks for date_str that do not match active permissions.
+    Preserves human-created and user-edited tasks unconditionally.
     """
     perms = get_system_permissions()
     conn = get_db_connection()
@@ -218,7 +230,7 @@ def cleanup_unpermitted_tasks_for_date(date_str: str):
         if d.get("sources"):
             try:
                 d["sources"] = json.loads(d["sources"])
-            except:
+            except Exception:
                 pass
         if not is_task_permitted(d, perms):
             to_delete.append(d["id"])
@@ -249,7 +261,7 @@ def get_tasks_by_date(date_str: str, include_archived: bool = False, apply_permi
         if d.get("sources"):
             try:
                 d["sources"] = json.loads(d["sources"])
-            except:
+            except Exception:
                 pass
         if not apply_permissions or is_task_permitted(d, perms):
             tasks.append(d)
@@ -276,12 +288,11 @@ def get_tasks_in_range(start_date: str, end_date: str, include_archived: bool = 
         if d.get("sources"):
             try:
                 d["sources"] = json.loads(d["sources"])
-            except:
+            except Exception:
                 pass
         if not apply_permissions or is_task_permitted(d, perms):
             tasks.append(d)
     return tasks
-
 
 def update_task_user_edit(task_id: int, updates: Dict[str, Any]) -> bool:
     conn = get_db_connection()
@@ -380,7 +391,7 @@ def get_daily_report(report_date: str) -> Optional[Dict[str, Any]]:
     if d.get("stats"):
         try:
             d["stats"] = json.loads(d["stats"])
-        except:
+        except Exception:
             pass
     return d
 
@@ -414,7 +425,7 @@ def get_weekly_report(week_start: str, week_end: str) -> Optional[Dict[str, Any]
     if d.get("stats"):
         try:
             d["stats"] = json.loads(d["stats"])
-        except:
+        except Exception:
             pass
     return d
 
@@ -435,19 +446,53 @@ def set_setting(key: str, value: str):
     conn.commit()
     conn.close()
 
-def get_system_permissions() -> Dict[str, Any]:
-    import subprocess
+def detect_system_environment() -> Dict[str, Any]:
+    """
+    Detects local workstation environment without modifying any files.
+    """
     detected_user = ""
+    detected_email = ""
     try:
-        detected_user = subprocess.getoutput("git config user.name").strip()
+        detected_user = subprocess.getoutput("git config --get user.name").strip()
+    except Exception:
+        pass
+    try:
+        detected_email = subprocess.getoutput("git config --get user.email").strip()
     except Exception:
         pass
 
+    antigravity_detected = os.path.exists(ANTIGRAVITY_DB_PATH)
+
+    return {
+        "antigravity_detected": antigravity_detected,
+        "antigravity_path": str(ANTIGRAVITY_DB_PATH),
+        "detected_git_name": detected_user,
+        "detected_git_email": detected_email,
+        "storage_dir": str(DATA_DIR),
+        "db_path": str(DB_PATH),
+        "gemini_api_configured": bool(GEMINI_API_KEY)
+    }
+
+def get_system_permissions() -> Dict[str, Any]:
+    """
+    Returns granular access permissions granted on this system.
+    Defaults to all permissions DISABLED for a clean/new installation.
+    """
+    env_info = detect_system_environment()
+
+    # Onboarding status: Default false for new installations
+    onboarding_completed = get_setting("onboarding_completed", "false") == "true"
     permission_granted = get_setting("permission_granted", "false") == "true"
-    allow_antigravity = get_setting("allow_antigravity", "true") == "true"
-    allow_git = get_setting("allow_git", "true") == "true"
-    allow_local_files = get_setting("allow_local_files", "true") == "true"
-    author_name = get_setting("author_name", detected_user)
+
+    # Data source permissions: Default false on fresh installation
+    allow_antigravity = get_setting("allow_antigravity", "false") == "true"
+    allow_git = get_setting("allow_git", "false") == "true"
+    allow_local_files = get_setting("allow_local_files", "false") == "true"
+    ai_consent = get_setting("ai_consent", "false") == "true"
+
+    # Git author settings (default to detected git config if not set)
+    author_name = get_setting("author_name", env_info["detected_git_name"])
+    author_email = get_setting("author_email", env_info["detected_git_email"])
 
     folders_raw = get_setting("monitored_folders", None)
     if folders_raw is not None:
@@ -456,43 +501,54 @@ def get_system_permissions() -> Dict[str, Any]:
         except Exception:
             monitored_folders = []
     else:
-        # First-time only suggestions
+        # Default empty on new installations! User must explicitly select folders.
         monitored_folders = []
-        candidates = [
-            os.path.expanduser("~/Documents"),
-            os.path.expanduser("~/Projects"),
-            os.path.expanduser("~/workspace"),
-            os.getcwd()
-        ]
-        seen = set()
-        for c in candidates:
-            if os.path.exists(c) and c not in seen:
-                seen.add(c)
-                monitored_folders.append(c)
 
+    last_sync_time = get_setting("last_sync_time", "")
 
     return {
+        "onboarding_completed": onboarding_completed,
         "permission_granted": permission_granted,
         "allow_antigravity": allow_antigravity,
         "allow_git": allow_git,
         "allow_local_files": allow_local_files,
+        "ai_consent": ai_consent,
         "author_name": author_name,
-        "monitored_folders": monitored_folders
+        "author_email": author_email,
+        "monitored_folders": monitored_folders,
+        "last_sync_time": last_sync_time,
+        "system_info": env_info
     }
 
 def save_system_permissions(data: Dict[str, Any]):
-    set_setting("permission_granted", "true")
-    set_setting("allow_antigravity", "true" if data.get("allow_antigravity", True) else "false")
-    set_setting("allow_git", "true" if data.get("allow_git", True) else "false")
-    set_setting("allow_local_files", "true" if data.get("allow_local_files", True) else "false")
+    """
+    Saves granular system access permissions and folder scopes.
+    """
+    set_setting("onboarding_completed", "true" if data.get("onboarding_completed", True) else "false")
+    set_setting("permission_granted", "true" if data.get("permission_granted", True) else "false")
+    set_setting("allow_antigravity", "true" if data.get("allow_antigravity", False) else "false")
+    set_setting("allow_git", "true" if data.get("allow_git", False) else "false")
+    set_setting("allow_local_files", "true" if data.get("allow_local_files", False) else "false")
+    set_setting("ai_consent", "true" if data.get("ai_consent", False) else "false")
+
     if "author_name" in data:
         set_setting("author_name", str(data["author_name"]).strip())
+    if "author_email" in data:
+        set_setting("author_email", str(data["author_email"]).strip())
     if "monitored_folders" in data:
-        set_setting("monitored_folders", json.dumps(data["monitored_folders"]))
+        set_setting("monitored_folders", json.dumps(data.get("monitored_folders", [])))
 
 def reset_system_permissions():
+    """
+    Resets onboarding and system permissions so user is re-prompted.
+    Preserves existing task history and human-edited notes.
+    """
+    set_setting("onboarding_completed", "false")
     set_setting("permission_granted", "false")
-
+    set_setting("allow_antigravity", "false")
+    set_setting("allow_git", "false")
+    set_setting("allow_local_files", "false")
+    set_setting("ai_consent", "false")
 
 # Ensure tables are initialized on import
 init_db()

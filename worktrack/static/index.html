@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>WorkTrack AI — Your Personal AI Work Assistant</title>
+  <title>WorkTrack AI — Personal Developer Activity Tracker</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -24,14 +24,14 @@
           <div>
             <div class="flex items-center gap-2">
               <span class="font-bold text-lg tracking-tight text-white">WorkTrack <span class="text-indigo-400">AI</span></span>
-              <span class="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-md">Local Agent</span>
+              <span class="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-md">Independent Local Agent</span>
             </div>
-            <p class="text-xs text-slate-400">Antigravity + Git Activity Tracker</p>
+            <p class="text-xs text-slate-400">Personal Developer Work Tracker</p>
           </div>
         </div>
 
-        <!-- Mode Switcher -->
-        <div class="flex items-center bg-slate-800/80 p-1 rounded-xl border border-slate-700/60">
+        <!-- Mode Switcher (Visible when permission is granted) -->
+        <div v-if="permissionGranted" class="flex items-center bg-slate-800/80 p-1 rounded-xl border border-slate-700/60">
           <button 
             @click="viewMode = 'daily'"
             :class="viewMode === 'daily' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'"
@@ -49,12 +49,13 @@
         <!-- Top Right Actions -->
         <div v-if="permissionGranted" class="flex items-center gap-2">
           <!-- Permission Indicators -->
-          <div class="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300">
+          <div class="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            <span>Access: 
-              <span :class="permsModal.form.allow_antigravity ? 'text-indigo-400 font-semibold' : 'text-slate-500 line-through'">Chat</span> • 
-              <span :class="permsModal.form.allow_git ? 'text-indigo-400 font-semibold' : 'text-slate-500 line-through'">Git</span> • 
-              <span :class="permsModal.form.allow_local_files ? 'text-indigo-400 font-semibold' : 'text-slate-500 line-through'">Files</span>
+            <span>Sources: 
+              <span :class="permsForm.allow_antigravity ? 'text-indigo-400 font-semibold' : 'text-slate-500 line-through'">Chat</span> • 
+              <span :class="permsForm.allow_git ? 'text-indigo-400 font-semibold' : 'text-slate-500 line-through'">Git</span> • 
+              <span :class="permsForm.allow_local_files ? 'text-indigo-400 font-semibold' : 'text-slate-500 line-through'">Files</span> • 
+              <span :class="permsForm.ai_consent ? 'text-teal-400 font-semibold' : 'text-slate-500'">AI ({{ permsForm.ai_consent ? 'Cloud' : 'Local' }})</span>
             </span>
           </div>
 
@@ -64,7 +65,7 @@
             :disabled="syncing"
             class="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/25 transition-all flex items-center gap-2 disabled:opacity-50 active:scale-95">
             <span :class="{'animate-spin': syncing}">⚡</span>
-            <span>{{ syncing ? 'Analyzing PC Activity...' : 'Generate Tasks (Now)' }}</span>
+            <span>{{ syncing ? 'Analyzing Local Activity...' : 'Generate Tasks (Now)' }}</span>
           </button>
 
           <button 
@@ -73,19 +74,19 @@
             <span>+</span> Add Task
           </button>
 
-          <!-- Permissions & Scope Button -->
+          <!-- Settings Button -->
           <button 
-            @click="openPermissionsModal"
+            @click="openSettingsModal"
             class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-xs font-semibold transition-all flex items-center gap-1.5"
-            title="System Access & Folder Permissions">
-            <span>🛡️</span> Permissions
+            title="Data Sources & Permissions Settings">
+            <span>⚙️</span> Permissions
           </button>
 
           <!-- Reset Permissions Button -->
           <button 
             @click="resetPermissions"
             class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-400 hover:text-rose-300 text-xs transition-all"
-            title="Reset Permissions / Re-prompt">
+            title="Reset Permissions / Re-run Onboarding">
             🔄
           </button>
         </div>
@@ -98,404 +99,574 @@
       <!-- Toast Notification -->
       <div v-if="toast.show" 
            class="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border text-sm transition-all"
-           :class="toast.type === 'success' ? 'bg-emerald-950 border-emerald-600 text-emerald-200' : 'bg-rose-950 border-rose-600 text-rose-200'">
-        <span>{{ toast.type === 'success' ? '✅' : '⚠️' }}</span>
+           :class="toast.type === 'success' ? 'bg-emerald-950 border-emerald-600 text-emerald-200' : (toast.type === 'info' ? 'bg-sky-950 border-sky-600 text-sky-200' : 'bg-rose-950 border-rose-600 text-rose-200')">
+        <span>{{ toast.type === 'success' ? '✅' : (toast.type === 'info' ? 'ℹ️' : '⚠️') }}</span>
         <span>{{ toast.message }}</span>
       </div>
 
-      <!-- SYSTEM READ PERMISSION GATE SCREEN (Shown before permission is granted) -->
-      <div v-if="!permissionGranted" class="w-full flex items-center justify-center py-6">
-        <div class="max-w-2xl w-full bg-slate-800/95 border border-indigo-500/30 rounded-3xl p-8 shadow-2xl backdrop-blur-xl space-y-6">
-          <div class="flex items-center gap-4 border-b border-slate-700 pb-5">
-            <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/30 text-3xl shrink-0">
-              🛡️
-            </div>
-            <div>
-              <h2 class="text-xl font-extrabold text-white tracking-tight">System Read Permission Required</h2>
-              <p class="text-xs text-slate-300 mt-1">
-                To discover and organize today's tasks on this computer, please choose what resources you grant WorkTrack AI access to read:
-              </p>
-            </div>
+      <!-- SETUP CANCELLED STATE -->
+      <div v-if="setupCancelled && !permissionGranted" class="w-full flex items-center justify-center py-12">
+        <div class="max-w-xl w-full bg-slate-800/90 border border-slate-700 rounded-3xl p-8 shadow-2xl text-center space-y-6">
+          <div class="w-16 h-16 rounded-2xl bg-slate-700 mx-auto flex items-center justify-center text-3xl">
+            ⏸️
           </div>
-
-          <!-- Permission Checkboxes -->
-          <div class="space-y-3">
-            <label class="flex items-start gap-3.5 p-3.5 rounded-xl bg-slate-900/90 border border-slate-700 hover:border-indigo-500/50 cursor-pointer transition">
-              <input type="checkbox" v-model="permsModal.form.allow_antigravity" class="mt-1 w-4 h-4 rounded text-indigo-600 focus:ring-0">
-              <div class="text-xs">
-                <span class="font-bold text-white text-sm block">🧠 Antigravity AI Chat History Access</span>
-                <span class="text-slate-400 text-xs">Permission to read AI conversation sessions to identify discussed tasks, bugs, and research</span>
-              </div>
-            </label>
-
-            <label class="flex items-start gap-3.5 p-3.5 rounded-xl bg-slate-900/90 border border-slate-700 hover:border-indigo-500/50 cursor-pointer transition">
-              <input type="checkbox" v-model="permsModal.form.allow_git" class="mt-1 w-4 h-4 rounded text-indigo-600 focus:ring-0">
-              <div class="text-xs">
-                <span class="font-bold text-white text-sm block">🐙 Git Commits & Push Tracking</span>
-                <span class="text-slate-400 text-xs">Permission to inspect Git commit logs, active branches, and pushed commits on this system</span>
-              </div>
-            </label>
-
-            <label class="flex items-start gap-3.5 p-3.5 rounded-xl bg-slate-900/90 border border-slate-700 hover:border-indigo-500/50 cursor-pointer transition">
-              <input type="checkbox" v-model="permsModal.form.allow_local_files" class="mt-1 w-4 h-4 rounded text-indigo-600 focus:ring-0">
-              <div class="text-xs">
-                <span class="font-bold text-white text-sm block">💻 Local Working Tree Code Changes</span>
-                <span class="text-slate-400 text-xs">Permission to inspect uncommitted files and today's code edits for In-Progress tasks</span>
-              </div>
-            </label>
+          <div>
+            <h2 class="text-xl font-bold text-white">Setup Paused</h2>
+            <p class="text-sm text-slate-400 mt-2">
+              WorkTrack AI has not accessed any files, conversations, or Git history on this computer. No tasks were collected.
+            </p>
           </div>
-
-          <!-- Git Author Filter -->
-          <div class="bg-slate-900/60 p-4 rounded-xl border border-slate-700/70 space-y-2">
-            <label class="block text-xs font-semibold text-slate-300">👤 Git Author Name for This System</label>
-            <input 
-              v-model="permsModal.form.author_name" 
-              type="text" 
-              placeholder="e.g. your git username (leave blank to match all)" 
-              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
-            <span class="text-[11px] text-slate-400 block">Matches author of Git commits on this workstation</span>
-          </div>
-
-          <!-- Monitored Folders Scope -->
-          <div class="bg-slate-900/60 p-4 rounded-xl border border-slate-700/70 space-y-2">
-            <div class="flex items-center justify-between">
-              <label class="block text-xs font-semibold text-slate-300">📁 Monitored Project Folders on This Machine</label>
-              <button 
-                v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0"
-                @click="clearAllMonitoredFolders" 
-                type="button" 
-                class="text-[11px] text-rose-400 hover:text-rose-300 underline font-medium">
-                Clear All
-              </button>
-            </div>
-            <div class="flex gap-2">
-              <input 
-                v-model="permsModal.newFolder" 
-                @keydown.enter.prevent="addMonitoredFolder"
-                type="text" 
-                placeholder="Paste or type path (e.g. /home/shiid/abdm-bench)" 
-                class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
-              <button 
-                @click="pasteAndAddFolder" 
-                type="button"
-                class="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-lg transition flex items-center gap-1 active:scale-95"
-                title="Paste path from clipboard">
-                <span>📋</span> Paste
-              </button>
-              <button 
-                @click="addMonitoredFolder" 
-                type="button"
-                class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition active:scale-95 shadow-sm">
-                + Add Folder
-              </button>
-            </div>
-
-            <div v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0" class="space-y-1.5 max-h-36 overflow-y-auto pt-1">
-              <div v-for="(folder, idx) in permsModal.form.monitored_folders" :key="idx" class="flex items-center justify-between bg-slate-950 px-3 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-800">
-                <span class="truncate font-mono">{{ folder }}</span>
-                <button @click="removeMonitoredFolder(idx)" type="button" class="text-rose-400 hover:text-rose-300 ml-2 font-bold px-1.5 py-0.5 rounded hover:bg-rose-950/40">✕</button>
-              </div>
-            </div>
-            <span v-else class="text-[11px] text-amber-400/90 block pt-1">
-              ⚠️ No folders added. Type your project folder path above (e.g. <code class="bg-slate-950 px-1 py-0.5 rounded text-white font-mono">/home/shiid/abdm-bench</code>) and click "+ Add Folder".
-            </span>
-          </div>
-
-
-          <!-- Action Button -->
           <button 
-            @click="grantPermissionsAndScan" 
-            :disabled="syncing"
-            class="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white text-sm font-bold shadow-xl shadow-emerald-600/30 transition-all flex items-center justify-center gap-2 active:scale-98">
-            <span :class="{'animate-spin': syncing}">{{ syncing ? '⚙️' : '🛡️' }}</span>
-            <span>{{ syncing ? 'Analyzing System Tasks...' : 'Grant Permission & Analyze Today\'s Tasks ➔' }}</span>
+            @click="resumeSetup"
+            class="px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg transition active:scale-95">
+            Resume Setup Wizard ➔
           </button>
         </div>
       </div>
 
-      <!-- MAIN DASHBOARD (Shown when permission granted) -->
-      <div v-if="permissionGranted" class="space-y-6">
+      <!-- FIRST-TIME SETUP & PERMISSION WIZARD -->
+      <div v-if="!permissionGranted && !setupCancelled" class="w-full flex items-center justify-center py-6">
+        <div class="max-w-3xl w-full bg-slate-800/95 border border-indigo-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl space-y-6">
+          
+          <!-- Onboarding Header -->
+          <div class="border-b border-slate-700/80 pb-6 space-y-2">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-semibold mb-1">
+              <span>🚀</span> First-Time Setup Wizard
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+              Welcome to WorkTrack AI 👋
+            </h1>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              Your personal developer work tracker. WorkTrack AI helps you automatically understand your daily development activities and generate meaningful work reports using your local development history.
+            </p>
+            
+            <!-- Privacy Assurance Banner -->
+            <div class="p-4 rounded-2xl bg-indigo-950/40 border border-indigo-500/20 flex items-start gap-3 mt-4">
+              <span class="text-xl shrink-0">🛡️</span>
+              <div class="text-xs text-indigo-200/90 leading-relaxed">
+                <strong class="text-white block font-semibold mb-0.5">Local-First Privacy Guarantee</strong>
+                All collection and processing happen locally on your computer. WorkTrack AI never scans or accesses any data source without your explicit consent below. No scanning occurs until you confirm.
+              </div>
+            </div>
+          </div>
 
+          <!-- Explicit Permission Cards -->
+          <div class="space-y-4">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Choose Your Data Sources & Permissions</h2>
+
+            <!-- A. Antigravity Conversation Access -->
+            <div class="p-5 rounded-2xl bg-slate-900/80 border transition-all"
+                 :class="permsForm.allow_antigravity ? 'border-indigo-500/60 shadow-lg shadow-indigo-500/5' : 'border-slate-800'">
+              <div class="flex items-start justify-between gap-4">
+                <div class="space-y-1.5 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-lg">🧠</span>
+                    <span class="font-bold text-white text-sm">Antigravity AI Conversations</span>
+                    <span v-if="systemInfo.antigravity_detected" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      🟢 Detected (Read-Only)
+                    </span>
+                    <span v-else class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+                      ⚪ Not Detected
+                    </span>
+                  </div>
+                  <p class="text-xs text-slate-400 leading-relaxed">
+                    Reads local Antigravity AI conversation sessions to identify discussed tasks, bugs, and research activities. Database is opened strictly in <strong>read-only mode</strong>.
+                  </p>
+                  <div class="text-[11px] font-mono text-slate-500 truncate" :title="systemInfo.antigravity_path">
+                    Path: {{ systemInfo.antigravity_path }}
+                  </div>
+                </div>
+
+                <!-- Toggle Switch -->
+                <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-1">
+                  <input type="checkbox" v-model="permsForm.allow_antigravity" class="sr-only peer">
+                  <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                </label>
+              </div>
+            </div>
+
+            <!-- B. Git Activity Access -->
+            <div class="p-5 rounded-2xl bg-slate-900/80 border transition-all space-y-4"
+                 :class="permsForm.allow_git ? 'border-indigo-500/60 shadow-lg shadow-indigo-500/5' : 'border-slate-800'">
+              <div class="flex items-start justify-between gap-4">
+                <div class="space-y-1.5 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-lg">🐙</span>
+                    <span class="font-bold text-white text-sm">Git Repositories & Commits</span>
+                  </div>
+                  <p class="text-xs text-slate-400 leading-relaxed">
+                    Reads Git commits, active branches, and push status in your authorized project folders.
+                  </p>
+                </div>
+
+                <!-- Toggle Switch -->
+                <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-1">
+                  <input type="checkbox" v-model="permsForm.allow_git" class="sr-only peer">
+                  <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                </label>
+              </div>
+
+              <!-- Git Author Configuration (When Git is enabled) -->
+              <div v-if="permsForm.allow_git" class="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-300 mb-1">
+                      👤 Author Name
+                    </label>
+                    <input 
+                      v-model="permsForm.author_name" 
+                      type="text" 
+                      placeholder="e.g. your git username" 
+                      class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+                    <span class="text-[10px] text-slate-500 mt-0.5 block">Matches commit author name</span>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-300 mb-1">
+                      ✉️ Author Email
+                    </label>
+                    <input 
+                      v-model="permsForm.author_email" 
+                      type="text" 
+                      placeholder="e.g. user@example.com" 
+                      class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+                    <span class="text-[10px] text-slate-500 mt-0.5 block">Matches commit author email</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- C. Local Working Tree Access -->
+            <div class="p-5 rounded-2xl bg-slate-900/80 border transition-all"
+                 :class="permsForm.allow_local_files ? 'border-indigo-500/60 shadow-lg shadow-indigo-500/5' : 'border-slate-800'">
+              <div class="flex items-start justify-between gap-4">
+                <div class="space-y-1.5 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-lg">💻</span>
+                    <span class="font-bold text-white text-sm">Local Working Tree Code Changes</span>
+                  </div>
+                  <p class="text-xs text-slate-400 leading-relaxed">
+                    Inspects file modification timestamps and Git status in your selected project folders for active In-Progress tasks. 
+                    <strong class="text-slate-300">Never scans your home directory or unrelated files.</strong>
+                  </p>
+                </div>
+
+                <!-- Toggle Switch -->
+                <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-1">
+                  <input type="checkbox" v-model="permsForm.allow_local_files" class="sr-only peer">
+                  <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Monitored Project Folders (Applies to Git & Local Files) -->
+            <div v-if="permsForm.allow_git || permsForm.allow_local_files" 
+                 class="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h3 class="font-bold text-white text-sm flex items-center gap-2">
+                    <span>📁</span> Monitored Project Folders
+                  </h3>
+                  <p class="text-xs text-slate-400 mt-0.5">
+                    Only repositories inside these folders will ever be inspected.
+                  </p>
+                </div>
+                <button 
+                  v-if="permsForm.monitored_folders && permsForm.monitored_folders.length > 0"
+                  @click="clearAllMonitoredFolders" 
+                  type="button" 
+                  class="text-xs text-rose-400 hover:text-rose-300 underline font-medium">
+                  Clear All
+                </button>
+              </div>
+
+              <!-- Input + Paste + Add -->
+              <div class="flex gap-2">
+                <input 
+                  v-model="newFolderInput" 
+                  @keydown.enter.prevent="addMonitoredFolder"
+                  type="text" 
+                  placeholder="Paste or type path (e.g. /home/user/projects/my-app)" 
+                  class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+                <button 
+                  @click="pasteAndAddFolder" 
+                  type="button"
+                  class="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-lg transition flex items-center gap-1 active:scale-95"
+                  title="Paste path from clipboard">
+                  <span>📋</span> Paste
+                </button>
+                <button 
+                  @click="addMonitoredFolder" 
+                  type="button"
+                  class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition active:scale-95 shadow-sm">
+                  + Add Folder
+                </button>
+              </div>
+
+              <!-- Monitored Folders List -->
+              <div v-if="permsForm.monitored_folders && permsForm.monitored_folders.length > 0" class="space-y-1.5 max-h-36 overflow-y-auto pt-1">
+                <div v-for="(folder, idx) in permsForm.monitored_folders" :key="idx" class="flex items-center justify-between bg-slate-950 px-3 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-800">
+                  <span class="truncate font-mono">{{ folder }}</span>
+                  <button @click="removeMonitoredFolder(idx)" type="button" class="text-rose-400 hover:text-rose-300 ml-2 font-bold px-1.5 py-0.5 rounded hover:bg-rose-950/40" title="Remove folder">✕</button>
+                </div>
+              </div>
+              <div v-else class="p-3 rounded-lg bg-amber-950/30 border border-amber-500/20 text-xs text-amber-300">
+                ⚠️ No project folders selected yet. Please enter or paste the path to your project folder above and click "+ Add Folder".
+              </div>
+            </div>
+
+            <!-- D. AI Executive Summary Consent (Separate Consent!) -->
+            <div class="p-5 rounded-2xl bg-slate-900/80 border transition-all"
+                 :class="permsForm.ai_consent ? 'border-teal-500/60 shadow-lg shadow-teal-500/5' : 'border-slate-800'">
+              <div class="flex items-start justify-between gap-4">
+                <div class="space-y-1.5 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-lg">🤖</span>
+                    <span class="font-bold text-white text-sm">Executive AI Summary Generation Consent</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                          :class="permsForm.ai_consent ? 'bg-teal-500/10 text-teal-400 border border-teal-500/20' : 'bg-slate-800 text-slate-400 border border-slate-700'">
+                      {{ permsForm.ai_consent ? 'External AI Enabled' : '100% Offline Rule Engine (Default)' }}
+                    </span>
+                  </div>
+                  <p class="text-xs text-slate-400 leading-relaxed">
+                    By default, WorkTrack AI generates summaries <strong>100% offline</strong> on your machine with zero network calls. If enabled and a Gemini API key is configured, only concise task titles are sent to draft high-level executive summaries. Source code and conversations are never sent.
+                  </p>
+                </div>
+
+                <!-- Toggle Switch -->
+                <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-1">
+                  <input type="checkbox" v-model="permsForm.ai_consent" class="sr-only peer">
+                  <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-teal-600"></div>
+                </label>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Permission Confirmation Card -->
+          <div class="p-5 rounded-2xl bg-slate-950/80 border border-slate-700/80 space-y-3">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+              <span>📋</span> Permission Summary Confirmation
+            </h3>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                <span class="text-slate-400 block text-[10px] uppercase">Antigravity Access</span>
+                <span class="font-bold" :class="permsForm.allow_antigravity ? 'text-emerald-400' : 'text-slate-500'">
+                  {{ permsForm.allow_antigravity ? 'Allowed' : 'Not Allowed' }}
+                </span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                <span class="text-slate-400 block text-[10px] uppercase">Git Commits Access</span>
+                <span class="font-bold" :class="permsForm.allow_git ? 'text-emerald-400' : 'text-slate-500'">
+                  {{ permsForm.allow_git ? 'Allowed' : 'Not Allowed' }}
+                </span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                <span class="text-slate-400 block text-[10px] uppercase">Local File Changes</span>
+                <span class="font-bold" :class="permsForm.allow_local_files ? 'text-emerald-400' : 'text-slate-500'">
+                  {{ permsForm.allow_local_files ? 'Allowed' : 'Not Allowed' }}
+                </span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                <span class="text-slate-400 block text-[10px] uppercase">AI Summary Mode</span>
+                <span class="font-bold" :class="permsForm.ai_consent ? 'text-teal-400' : 'text-slate-400'">
+                  {{ permsForm.ai_consent ? 'Cloud AI' : '100% Offline' }}
+                </span>
+              </div>
+            </div>
+
+            <div class="text-[11px] text-slate-400 pt-1 flex flex-wrap gap-x-4 gap-y-1">
+              <span>📁 Folders: <strong class="text-slate-200">{{ permsForm.monitored_folders ? permsForm.monitored_folders.length : 0 }} selected</strong></span>
+              <span>👤 Author: <strong class="text-slate-200">{{ permsForm.author_name || 'All authors' }}</strong></span>
+              <span>💾 Local Storage: <strong class="text-slate-200 font-mono text-[10px]">{{ systemInfo.storage_dir }}</strong></span>
+            </div>
+          </div>
+
+          <!-- Wizard Action Buttons -->
+          <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+            <button 
+              @click="cancelSetup" 
+              type="button"
+              class="w-full sm:w-auto px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition">
+              Cancel Setup
+            </button>
+
+            <button 
+              @click="savePermissionsAndContinue" 
+              type="button"
+              class="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 text-white text-xs font-bold shadow-xl shadow-emerald-600/25 transition flex items-center justify-center gap-2 active:scale-95">
+              <span>🛡️</span>
+              <span>Save Permissions & Continue ➔</span>
+            </button>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- MAIN DASHBOARD (Shown when permission is granted) -->
+      <div v-if="permissionGranted" class="space-y-6">
 
         <!-- DAILY VIEW -->
         <div v-if="viewMode === 'daily'" class="space-y-6">
 
-        <!-- Date Bar & Export Hub -->
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-800/40 p-4 rounded-2xl border border-slate-800">
-          <div class="flex items-center gap-3">
-            <span class="text-xs uppercase tracking-wider font-semibold text-slate-400">Target Date:</span>
-            <input 
-              type="date" 
-              v-model="selectedDate" 
-              @change="loadTasks"
-              class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
-            <button 
-              @click="setToday" 
-              class="text-xs text-indigo-400 hover:text-indigo-300 font-medium underline underline-offset-4">
-              Today
-            </button>
+          <!-- Date Bar & Export Hub -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-800/40 p-4 rounded-2xl border border-slate-800">
+            <div class="flex items-center gap-3">
+              <span class="text-xs uppercase tracking-wider font-semibold text-slate-400">Target Date:</span>
+              <input 
+                type="date" 
+                v-model="selectedDate" 
+                @change="loadTasks"
+                class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+              <button 
+                @click="setToday" 
+                class="text-xs text-indigo-400 hover:text-indigo-300 font-medium underline underline-offset-4">
+                Today
+              </button>
 
-            <!-- Generation time badge -->
-            <div v-if="lastGeneratedTime" class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-[11px] text-slate-300">
-              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span>Updated till: <strong class="text-white font-semibold">{{ lastGeneratedTime }}</strong></span>
-            </div>
-          </div>
-
-          <!-- Export Actions -->
-          <div class="flex items-center gap-2">
-            <a :href="'/api/export/excel?type=daily&date=' + selectedDate" 
-               download
-               class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 transition">
-              <span>📊</span> Download Excel
-            </a>
-            <a :href="'/api/export/html?type=daily&date=' + selectedDate" 
-               target="_blank"
-               class="px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-semibold flex items-center gap-1.5 transition">
-              <span>🖨️</span> Print / PDF
-            </a>
-            <button 
-              @click="copyMarkdown('daily')"
-              class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
-              <span>📋</span> Copy Markdown
-            </button>
-          </div>
-        </div>
-
-        <!-- Metrics Ribbon -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div class="bg-slate-800/60 p-4 rounded-xl border border-slate-700/60">
-            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Tasks</div>
-            <div class="text-2xl font-bold text-white mt-1">{{ stats.total }}</div>
-            <div class="text-[11px] text-slate-500 mt-0.5">Found across PC & Git</div>
-          </div>
-          <div class="bg-emerald-950/30 p-4 rounded-xl border border-emerald-500/20">
-            <div class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Completed</div>
-            <div class="text-2xl font-bold text-emerald-300 mt-1">{{ stats.completed }}</div>
-            <div class="text-[11px] text-emerald-500/70 mt-0.5">Committed or finished</div>
-          </div>
-          <div class="bg-blue-950/30 p-4 rounded-xl border border-blue-500/20">
-            <div class="text-xs font-semibold uppercase tracking-wider text-blue-400">In Progress</div>
-            <div class="text-2xl font-bold text-blue-300 mt-1">{{ stats.inProgress }}</div>
-            <div class="text-[11px] text-blue-500/70 mt-0.5">Working tree modifications</div>
-          </div>
-          <div class="bg-amber-950/30 p-4 rounded-xl border border-amber-500/20">
-            <div class="text-xs font-semibold uppercase tracking-wider text-amber-400">Investigated</div>
-            <div class="text-2xl font-bold text-amber-300 mt-1">{{ stats.investigated }}</div>
-            <div class="text-[11px] text-amber-500/70 mt-0.5">Debugging & research</div>
-          </div>
-        </div>
-
-        <!-- Executive Summary Banner -->
-        <div class="bg-slate-800/60 rounded-2xl border border-slate-700/60 p-5 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-sm text-slate-200 flex items-center gap-2">
-              <span>📝</span> Executive Summary (AI Generated & Editable)
-            </h3>
-            <button 
-              @click="saveSummary" 
-              class="px-2.5 py-1 text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-md font-medium transition">
-              Save Summary
-            </button>
-          </div>
-          <textarea 
-            v-model="dailySummary" 
-            rows="2"
-            class="w-full bg-slate-900 border border-slate-700/80 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-sans"></textarea>
-        </div>
-
-        <!-- Task Groups by Project -->
-        <div class="space-y-6">
-          <div v-if="Object.keys(groupedTasks).length === 0" class="text-center py-16 bg-slate-800/30 rounded-2xl border border-dashed border-slate-700">
-            <div class="text-4xl mb-2">🔍</div>
-            <h4 class="font-semibold text-slate-300">No tasks recorded for this date</h4>
-            <p class="text-xs text-slate-500 mt-1">Click "Sync Now" to scan your recent Git commits, local files, and Antigravity chat sessions.</p>
-          </div>
-
-          <div v-for="(tasks, project) in groupedTasks" :key="project" class="bg-slate-800/50 rounded-2xl border border-slate-700/70 overflow-hidden shadow-sm">
-            <div class="bg-slate-800/80 px-5 py-3 border-b border-slate-700/70 flex items-center justify-between">
-              <div class="flex items-center gap-2.5">
-                <span class="w-3 h-3 rounded-full bg-indigo-500"></span>
-                <h3 class="font-bold text-sm text-white">{{ project }}</h3>
+              <!-- Generation time badge -->
+              <div v-if="lastGeneratedTime" class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-[11px] text-slate-300">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span>Last Scan: <strong class="text-white font-semibold">{{ lastGeneratedTime }}</strong></span>
               </div>
-              <span class="text-xs text-slate-400 font-medium">{{ tasks.length }} tasks</span>
             </div>
 
-            <!-- Task List Table -->
-            <div class="divide-y divide-slate-800/70">
-              <div v-for="task in tasks" :key="task.id" class="p-4 hover:bg-slate-800/30 transition flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div class="flex-1 space-y-1">
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <span class="font-semibold text-sm text-white">{{ task.title }}</span>
-                    
-                    <!-- Human Edit Badge -->
-                    <span v-if="task.is_edited || task.is_manual" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/10 text-indigo-300 border border-indigo-500/30" title="Protected from AI overwrite">
-                      Custom Edit 🔒
-                    </span>
+            <!-- Export Actions -->
+            <div class="flex items-center gap-2">
+              <a :href="'/api/export/excel?type=daily&date=' + selectedDate" 
+                 download
+                 class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 transition">
+                <span>📊</span> Download Excel
+              </a>
+              <a :href="'/api/export/html?type=daily&date=' + selectedDate" 
+                 target="_blank"
+                 class="px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-semibold flex items-center gap-1.5 transition">
+                <span>🖨️</span> Print / PDF
+              </a>
+              <button 
+                @click="copyMarkdown('daily')"
+                class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+                <span>📋</span> Copy Markdown
+              </button>
+            </div>
+          </div>
 
-                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-700/80 text-slate-300 border border-slate-600">
-                      {{ task.category }}
+          <!-- Metrics Ribbon -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div class="bg-slate-800/60 p-4 rounded-xl border border-slate-700/60">
+              <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Tasks</div>
+              <div class="text-2xl font-bold text-white mt-1">{{ stats.total }}</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">Discovered on this PC</div>
+            </div>
+            <div class="bg-emerald-950/30 p-4 rounded-xl border border-emerald-500/20">
+              <div class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Completed</div>
+              <div class="text-2xl font-bold text-emerald-300 mt-1">{{ stats.completed }}</div>
+              <div class="text-[11px] text-emerald-500/70 mt-0.5">Committed or finished</div>
+            </div>
+            <div class="bg-blue-950/30 p-4 rounded-xl border border-blue-500/20">
+              <div class="text-xs font-semibold uppercase tracking-wider text-blue-400">In Progress</div>
+              <div class="text-2xl font-bold text-blue-300 mt-1">{{ stats.inProgress }}</div>
+              <div class="text-[11px] text-blue-500/70 mt-0.5">Active working files</div>
+            </div>
+            <div class="bg-amber-950/30 p-4 rounded-xl border border-amber-500/20">
+              <div class="text-xs font-semibold uppercase tracking-wider text-amber-400">Investigated</div>
+              <div class="text-2xl font-bold text-amber-300 mt-1">{{ stats.investigated }}</div>
+              <div class="text-[11px] text-amber-500/70 mt-0.5">Debugging & research</div>
+            </div>
+          </div>
+
+          <!-- Executive Summary Banner -->
+          <div class="bg-slate-800/60 rounded-2xl border border-slate-700/60 p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-sm text-slate-200 flex items-center gap-2">
+                <span>📝</span> Executive Daily Summary
+              </h3>
+              <button 
+                @click="saveSummary" 
+                class="px-2.5 py-1 text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-md font-medium transition">
+                Save Summary
+              </button>
+            </div>
+            <textarea 
+              v-model="dailySummary" 
+              rows="2"
+              placeholder="Summary will be generated once tasks are discovered, or you can write your own notes here..."
+              class="w-full bg-slate-900/90 border border-slate-700 rounded-xl p-3 text-xs text-slate-300 focus:outline-none focus:border-indigo-500 resize-none font-sans leading-relaxed"></textarea>
+          </div>
+
+          <!-- Task Cards grouped by Project -->
+          <div v-if="tasks.length > 0" class="space-y-6">
+            <div v-for="(projectTasks, projectName) in groupedTasks" :key="projectName" class="space-y-3">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                <h4 class="font-bold text-sm text-indigo-400 flex items-center gap-2">
+                  <span>📂</span> {{ projectName }}
+                  <span class="text-xs font-normal text-slate-500">({{ projectTasks.length }} tasks)</span>
+                </h4>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div v-for="task in projectTasks" :key="task.id" 
+                     class="bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 rounded-2xl p-4 transition-all space-y-3 relative group">
+                  
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="space-y-1 flex-1">
+                      <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider"
+                              :class="{
+                                'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30': task.status === 'Completed',
+                                'bg-blue-500/20 text-blue-400 border border-blue-500/30': task.status === 'In Progress',
+                                'bg-amber-500/20 text-amber-400 border border-amber-500/30': task.status === 'Investigated',
+                                'bg-slate-700 text-slate-300': task.status === 'Pending'
+                              }">
+                          {{ task.status }}
+                        </span>
+                        <span class="text-[11px] text-slate-400 font-medium">{{ task.category }}</span>
+                        <span v-if="task.is_manual" class="px-1.5 py-0.5 rounded text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-700/50">Manual</span>
+                        <span v-if="task.is_edited && !task.is_manual" class="px-1.5 py-0.5 rounded text-[10px] bg-teal-950 text-teal-300 border border-teal-700/50">Edited</span>
+                      </div>
+                      <h5 class="font-bold text-sm text-white leading-snug">{{ task.title }}</h5>
+                    </div>
+
+                    <!-- Action buttons -->
+                    <div class="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition">
+                      <button @click="openEditModal(task)" class="p-1.5 hover:bg-slate-700 text-slate-400 hover:text-white rounded-lg text-xs" title="Edit Task">
+                        ✏️
+                      </button>
+                      <button @click="deleteTask(task.id)" class="p-1.5 hover:bg-slate-700 text-slate-400 hover:text-rose-400 rounded-lg text-xs" title="Delete Task">
+                        🗑️
+                      </button>
+                    </div>
+                  </div>
+
+                  <p v-if="task.description" class="text-xs text-slate-300 leading-relaxed">
+                    {{ task.description }}
+                  </p>
+
+                  <!-- Linked Sources metadata -->
+                  <div v-if="task.sources" class="pt-2 border-t border-slate-700/50 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+                    <span v-if="task.sources.type === 'antigravity_conversation'" class="flex items-center gap-1 text-indigo-400">
+                      <span>🧠 Antigravity Chat</span>
+                    </span>
+                    <span v-if="task.sources.commits" class="flex items-center gap-1 text-emerald-400">
+                      <span>🐙 {{ task.sources.commits.length }} commit(s)</span>
+                    </span>
+                    <span v-if="task.sources.uncommitted_files" class="flex items-center gap-1 text-blue-400">
+                      <span>💻 {{ task.sources.uncommitted_files.length }} modified file(s)</span>
+                    </span>
+                    <span v-if="task.sources.branch" class="text-slate-500 font-mono">
+                      [{{ task.sources.branch }}]
                     </span>
                   </div>
 
-                  <p class="text-xs text-slate-400 leading-relaxed">{{ task.description }}</p>
+                </div>
+              </div>
+            </div>
+          </div>
 
-                  <!-- Source info badge -->
-                  <div v-if="task.sources" class="text-[11px] text-slate-500 flex items-center gap-3 pt-0.5">
-                    <span v-if="task.sources.commit_hash" class="font-mono text-emerald-400">
-                      Git: {{ task.sources.commit_hash }}
-                    </span>
-                    <span v-if="task.sources.type === 'git_working_tree'" class="text-blue-400">
-                      Working Tree Changes
-                    </span>
-                    <span v-if="task.sources.conversation_id" class="text-indigo-400">
-                      Antigravity Session
-                    </span>
+          <!-- Empty State (No tasks found for date) -->
+          <div v-else class="text-center py-16 bg-slate-800/30 rounded-3xl border border-dashed border-slate-800 space-y-4">
+            <div class="text-4xl">🌱</div>
+            <div class="space-y-1">
+              <h4 class="font-bold text-base text-white">No tasks recorded for {{ selectedDate }}</h4>
+              <p class="text-xs text-slate-400 max-w-md mx-auto">
+                Click <strong>"Generate Tasks (Now)"</strong> to scan your authorized sources, or click <strong>"+ Add Task"</strong> to log an activity manually.
+              </p>
+            </div>
+            <div class="flex items-center justify-center gap-3 pt-2">
+              <button 
+                @click="generateTasksNow" 
+                :disabled="syncing"
+                class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-lg active:scale-95 disabled:opacity-50">
+                <span>⚡</span> Generate Tasks (Now)
+              </button>
+              <button 
+                @click="openAddModal" 
+                class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold transition">
+                + Add Task Manually
+              </button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- SATURDAY WEEKLY VIEW -->
+        <div v-if="viewMode === 'weekly'" class="space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-800/40 p-4 rounded-2xl border border-slate-800">
+            <div>
+              <span class="text-xs uppercase tracking-wider font-semibold text-slate-400">Saturday Weekly Review:</span>
+              <div class="font-bold text-sm text-white mt-0.5">
+                {{ weeklyData.week_start }} to {{ weeklyData.week_end }}
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <a :href="'/api/export/excel?type=weekly&week_start=' + weeklyData.week_start + '&week_end=' + weeklyData.week_end" 
+                 download
+                 class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 transition">
+                <span>📊</span> Download Weekly Excel
+              </a>
+              <a :href="'/api/export/html?type=weekly&week_start=' + weeklyData.week_start + '&week_end=' + weeklyData.week_end" 
+                 target="_blank"
+                 class="px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-semibold flex items-center gap-1.5 transition">
+                <span>🖨️</span> Print / PDF
+              </a>
+            </div>
+          </div>
+
+          <!-- Weekly Executive Summary -->
+          <div class="bg-slate-800/60 rounded-2xl border border-slate-700/60 p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-sm text-slate-200 flex items-center gap-2">
+                <span>📊</span> Saturday Weekly Accomplishment Summary
+              </h3>
+              <button 
+                @click="saveWeeklySummary" 
+                class="px-2.5 py-1 text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-md font-medium transition">
+                Save Weekly Summary
+              </button>
+            </div>
+            <textarea 
+              v-model="weeklySummary" 
+              rows="3"
+              placeholder="Weekly summary..."
+              class="w-full bg-slate-900/90 border border-slate-700 rounded-xl p-3 text-xs text-slate-300 focus:outline-none focus:border-indigo-500 resize-none font-sans leading-relaxed"></textarea>
+          </div>
+
+          <!-- Weekly Tasks grouped by project -->
+          <div v-if="weeklyData.tasks && weeklyData.tasks.length > 0" class="space-y-6">
+            <div v-for="(projectTasks, projectName) in weeklyGroupedTasks" :key="projectName" class="space-y-3">
+              <h4 class="font-bold text-sm text-indigo-400 flex items-center gap-2 border-b border-slate-800 pb-2">
+                <span>📂</span> {{ projectName }} ({{ projectTasks.length }} tasks this week)
+              </h4>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div v-for="task in projectTasks" :key="task.id" class="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3.5 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-mono text-slate-400">{{ task.task_date }}</span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold"
+                          :class="{
+                            'bg-emerald-500/20 text-emerald-400': task.status === 'Completed',
+                            'bg-blue-500/20 text-blue-400': task.status === 'In Progress',
+                            'bg-amber-500/20 text-amber-400': task.status === 'Investigated'
+                          }">{{ task.status }}</span>
                   </div>
-                </div>
-
-                <!-- Status Selector & Action Buttons -->
-                <div class="flex items-center gap-2">
-                  <select 
-                    v-model="task.status" 
-                    @change="updateTaskStatus(task)"
-                    :class="{
-                      'bg-emerald-950 text-emerald-300 border-emerald-700': task.status === 'Completed',
-                      'bg-blue-950 text-blue-300 border-blue-700': task.status === 'In Progress',
-                      'bg-amber-950 text-amber-300 border-amber-700': task.status === 'Investigated',
-                      'bg-slate-900 text-slate-400 border-slate-700': task.status === 'Pending',
-                    }"
-                    class="text-xs font-semibold px-2.5 py-1 rounded-lg border focus:outline-none cursor-pointer">
-                    <option value="Completed">Completed ✅</option>
-                    <option value="In Progress">In Progress ⏳</option>
-                    <option value="Investigated">Investigated 🔍</option>
-                    <option value="Pending">Pending ⏸️</option>
-                  </select>
-
-                  <button 
-                    @click="openEditModal(task)" 
-                    class="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700/60 rounded-lg transition" 
-                    title="Edit Task Details">
-                    ✏️
-                  </button>
-
-                  <button 
-                    @click="deleteTask(task.id)" 
-                    class="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 rounded-lg transition" 
-                    title="Delete / Dismiss">
-                    🗑️
-                  </button>
+                  <h5 class="font-semibold text-xs text-white">{{ task.title }}</h5>
+                  <p v-if="task.description" class="text-[11px] text-slate-400 line-clamp-2">{{ task.description }}</p>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-
-      </div>
-
-
-      <!-- SATURDAY WEEKLY VIEW -->
-      <div v-if="viewMode === 'weekly'" class="space-y-6">
-
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-800/40 p-4 rounded-2xl border border-slate-800">
-          <div>
-            <div class="text-xs uppercase tracking-wider font-semibold text-indigo-400">Weekly Cycle (Monday to Saturday)</div>
-            <div class="text-lg font-bold text-white mt-0.5">
-              {{ weeklyData.week_start }} &nbsp;➔&nbsp; {{ weeklyData.week_end }}
-            </div>
+          <div v-else class="text-center py-12 text-xs text-slate-500">
+            No weekly activities recorded between {{ weeklyData.week_start }} and {{ weeklyData.week_end }}.
           </div>
-
-          <!-- Weekly Export Actions -->
-          <div class="flex items-center gap-2">
-            <a :href="'/api/export/excel?type=weekly&week_start=' + weeklyData.week_start + '&week_end=' + weeklyData.week_end" 
-               download
-               class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 transition">
-              <span>📊</span> Export Weekly Excel
-            </a>
-            <a :href="'/api/export/html?type=weekly&week_start=' + weeklyData.week_start + '&week_end=' + weeklyData.week_end" 
-               target="_blank"
-               class="px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-semibold flex items-center gap-1.5 transition">
-              <span>🖨️</span> Print / Save PDF
-            </a>
-            <button 
-              @click="copyMarkdown('weekly')"
-              class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
-              <span>📋</span> Copy Markdown
-            </button>
-          </div>
-        </div>
-
-        <!-- Weekly Summary -->
-        <div class="bg-slate-800/60 rounded-2xl border border-slate-700/60 p-5 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-sm text-slate-200 flex items-center gap-2">
-              <span>📈</span> Weekly Accomplishments Summary
-            </h3>
-            <button 
-              @click="saveWeeklySummary" 
-              class="px-2.5 py-1 text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-md font-medium transition">
-              Save Summary
-            </button>
-          </div>
-          <textarea 
-            v-model="weeklySummary" 
-            rows="3"
-            class="w-full bg-slate-900 border border-slate-700/80 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-sans"></textarea>
-        </div>
-
-        <!-- Weekly Tasks by Project -->
-        <div class="space-y-6">
-          <div v-for="(tasks, project) in weeklyGroupedTasks" :key="project" class="bg-slate-800/50 rounded-2xl border border-slate-700/70 overflow-hidden shadow-sm">
-            <div class="bg-slate-800/80 px-5 py-3 border-b border-slate-700/70 flex items-center justify-between">
-              <div class="flex items-center gap-2.5">
-                <span class="w-3 h-3 rounded-full bg-cyan-400"></span>
-                <h3 class="font-bold text-sm text-white">{{ project }}</h3>
-              </div>
-              <span class="text-xs text-slate-400 font-medium">{{ tasks.length }} tasks this week</span>
-            </div>
-
-            <div class="divide-y divide-slate-800/70">
-              <div v-for="task in tasks" :key="task.id" class="p-4 hover:bg-slate-800/30 transition flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div class="flex-1 space-y-1">
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <span class="text-xs text-slate-400 font-mono">{{ task.task_date }}</span>
-                    <span class="font-semibold text-sm text-white">{{ task.title }}</span>
-                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-700/80 text-slate-300">
-                      {{ task.category }}
-                    </span>
-                  </div>
-                  <p class="text-xs text-slate-400 leading-relaxed">{{ task.description }}</p>
-                </div>
-
-                <div class="flex items-center gap-2">
-                  <span 
-                    :class="{
-                      'bg-emerald-950 text-emerald-300 border-emerald-700': task.status === 'Completed',
-                      'bg-blue-950 text-blue-300 border-blue-700': task.status === 'In Progress',
-                      'bg-amber-950 text-amber-300 border-amber-700': task.status === 'Investigated',
-                      'bg-slate-900 text-slate-400 border-slate-700': task.status === 'Pending',
-                    }"
-                    class="text-xs font-semibold px-2.5 py-1 rounded-lg border">
-                    {{ task.status }}
-                  </span>
-                  <button @click="openEditModal(task)" class="p-1.5 text-slate-400 hover:text-white rounded-lg">✏️</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
         </div>
 
       </div>
 
     </main>
 
-    <!-- EDIT / ADD MODAL -->
+    <!-- TASK ADD / EDIT MODAL -->
     <div v-if="modal.show" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
       <div class="bg-slate-800 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
         <div class="flex items-center justify-between border-b border-slate-700 pb-3">
-          <h3 class="font-bold text-base text-white">{{ modal.isAdd ? 'Add Manual Task' : 'Edit Task Information' }}</h3>
+          <h3 class="font-bold text-base text-white">{{ modal.isAdd ? 'Add New Task' : 'Edit Task (Locks User Changes)' }}</h3>
           <button @click="modal.show = false" class="text-slate-400 hover:text-white text-lg">✕</button>
         </div>
 
@@ -504,21 +675,18 @@
             <label class="block text-xs font-semibold text-slate-300 mb-1">Project Name</label>
             <input v-model="modal.form.project_name" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
           </div>
-
           <div>
             <label class="block text-xs font-semibold text-slate-300 mb-1">Task Title</label>
             <input v-model="modal.form.title" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
           </div>
-
           <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">Description / Notes</label>
-            <textarea v-model="modal.form.description" rows="3" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"></textarea>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Description / Details</label>
+            <textarea v-model="modal.form.description" rows="3" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 resize-none"></textarea>
           </div>
-
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-slate-300 mb-1">Status</label>
-              <select v-model="modal.form.status" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none">
+              <select v-model="modal.form.status" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
                 <option value="Completed">Completed</option>
                 <option value="In Progress">In Progress</option>
                 <option value="Investigated">Investigated</option>
@@ -527,14 +695,7 @@
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-300 mb-1">Category</label>
-              <select v-model="modal.form.category" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none">
-                <option value="Development">Development</option>
-                <option value="Bug Fix">Bug Fix</option>
-                <option value="Configuration">Configuration</option>
-                <option value="Investigation">Investigation</option>
-                <option value="Refactoring">Refactoring</option>
-                <option value="Merge / Git">Merge / Git</option>
-              </select>
+              <input v-model="modal.form.category" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
             </div>
           </div>
         </div>
@@ -550,67 +711,90 @@
       </div>
     </div>
 
-    <!-- PERMISSIONS & SCOPE MODAL -->
-    <div v-if="permsModal.show" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div class="bg-slate-800 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+    <!-- SETTINGS: DATA SOURCES & PERMISSIONS MODAL -->
+    <div v-if="settingsModal.show" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="bg-slate-800 border border-slate-700 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
         <div class="flex items-center justify-between border-b border-slate-700 pb-3">
           <div class="flex items-center gap-2">
-            <span class="text-xl">🛡️</span>
+            <span class="text-xl">⚙️</span>
             <div>
-              <h3 class="font-bold text-base text-white">System Read Permission Required</h3>
-              <p class="text-[11px] text-slate-400">Choose what data and folders this agent is granted access to read:</p>
+              <h3 class="font-bold text-base text-white">Data Sources & Permissions</h3>
+              <p class="text-[11px] text-slate-400">Configure what local data WorkTrack AI can read</p>
             </div>
           </div>
-          <button @click="permsModal.show = false" class="text-slate-400 hover:text-white text-lg">✕</button>
+          <button @click="settingsModal.show = false" class="text-slate-400 hover:text-white text-lg">✕</button>
         </div>
 
         <div class="space-y-4">
-          <!-- Data Source Permissions -->
-          <div class="space-y-2">
-            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider">Access Scope Permissions</label>
-            
-            <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-900/80 border border-slate-700/80 cursor-pointer hover:border-slate-600 transition">
-              <input type="checkbox" v-model="permsModal.form.allow_antigravity" class="mt-0.5 rounded text-indigo-600 focus:ring-0">
-              <div class="text-xs">
-                <span class="font-bold text-white block">🧠 Antigravity Chat History Access</span>
-                <span class="text-slate-400 text-[11px]">Permission to read AI conversation sessions to identify discussed tasks & plans</span>
+          <!-- Antigravity toggle -->
+          <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-white text-xs">🧠 Antigravity AI Chat History Access</span>
+                <span v-if="systemInfo.antigravity_detected" class="text-[10px] text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">Detected</span>
               </div>
-            </label>
-
-            <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-900/80 border border-slate-700/80 cursor-pointer hover:border-slate-600 transition">
-              <input type="checkbox" v-model="permsModal.form.allow_git" class="mt-0.5 rounded text-indigo-600 focus:ring-0">
-              <div class="text-xs">
-                <span class="font-bold text-white block">🐙 Git Commits & Push Tracking</span>
-                <span class="text-slate-400 text-[11px]">Permission to inspect Git commit logs, branches, and pushed commits</span>
-              </div>
-            </label>
-
-            <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-900/80 border border-slate-700/80 cursor-pointer hover:border-slate-600 transition">
-              <input type="checkbox" v-model="permsModal.form.allow_local_files" class="mt-0.5 rounded text-indigo-600 focus:ring-0">
-              <div class="text-xs">
-                <span class="font-bold text-white block">💻 Local Working Tree Code Changes</span>
-                <span class="text-slate-400 text-[11px]">Permission to inspect uncommitted file modifications for In-Progress tasks</span>
-              </div>
+              <span class="text-slate-400 text-[11px] block mt-0.5">Read-only connection to conversation SQLite database</span>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+              <input type="checkbox" v-model="permsForm.allow_antigravity" class="sr-only peer">
+              <div class="w-10 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
             </label>
           </div>
 
-          <!-- Git Author Filter -->
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">Git Author Name for This System</label>
-            <input 
-              v-model="permsModal.form.author_name" 
-              type="text" 
-              placeholder="e.g. your git username" 
-              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
-            <span class="text-[10px] text-slate-500 mt-0.5 block">Matches Git commit author on this machine</span>
+          <!-- Git toggle -->
+          <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div>
+              <span class="font-bold text-white text-xs block">🐙 Git Commits & Push Tracking</span>
+              <span class="text-slate-400 text-[11px]">Inspect git log, branches, and push status in authorized folders</span>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+              <input type="checkbox" v-model="permsForm.allow_git" class="sr-only peer">
+              <div class="w-10 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+            </label>
           </div>
 
-          <!-- Specific Monitored Folders -->
-          <div class="space-y-2">
+          <!-- Local files toggle -->
+          <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div>
+              <span class="font-bold text-white text-xs block">💻 Local Working Tree Code Changes</span>
+              <span class="text-slate-400 text-[11px]">Inspect uncommitted file modifications in authorized folders</span>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+              <input type="checkbox" v-model="permsForm.allow_local_files" class="sr-only peer">
+              <div class="w-10 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+            </label>
+          </div>
+
+          <!-- AI summary consent toggle -->
+          <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div>
+              <span class="font-bold text-white text-xs block">🤖 Executive AI Summary Consent</span>
+              <span class="text-slate-400 text-[11px]">Send concise task titles to Gemini API for daily summaries (off = 100% offline rule engine)</span>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+              <input type="checkbox" v-model="permsForm.ai_consent" class="sr-only peer">
+              <div class="w-10 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-teal-600"></div>
+            </label>
+          </div>
+
+          <!-- Git Author configuration -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-900/90 border border-slate-700">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-300 mb-1">Git Author Name</label>
+              <input v-model="permsForm.author_name" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-300 mb-1">Git Author Email</label>
+              <input v-model="permsForm.author_email" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+            </div>
+          </div>
+
+          <!-- Monitored Folders -->
+          <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-700 space-y-2">
             <div class="flex items-center justify-between">
-              <label class="block text-xs font-semibold text-slate-300">Custom Monitored Project Folders (Optional)</label>
+              <label class="block text-xs font-semibold text-slate-300">📁 Monitored Project Folders</label>
               <button 
-                v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0"
+                v-if="permsForm.monitored_folders && permsForm.monitored_folders.length > 0"
                 @click="clearAllMonitoredFolders" 
                 type="button" 
                 class="text-[11px] text-rose-400 hover:text-rose-300 underline font-medium">
@@ -619,53 +803,63 @@
             </div>
             <div class="flex gap-2">
               <input 
-                v-model="permsModal.newFolder" 
+                v-model="newFolderInput" 
                 @keydown.enter.prevent="addMonitoredFolder"
                 type="text" 
-                placeholder="Paste or type path (e.g. /home/shiid/abdm-bench)" 
-                class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+                placeholder="Paste or type path (e.g. /home/user/project)" 
+                class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
               <button 
                 @click="pasteAndAddFolder" 
                 type="button"
-                class="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-lg transition flex items-center gap-1 active:scale-95"
-                title="Paste path from clipboard">
+                class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-lg transition flex items-center gap-1">
                 <span>📋</span> Paste
               </button>
               <button 
                 @click="addMonitoredFolder" 
                 type="button"
-                class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition active:scale-95 shadow-sm">
-                + Add Folder
+                class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition">
+                + Add
               </button>
             </div>
-
-            <div v-if="permsModal.form.monitored_folders && permsModal.form.monitored_folders.length > 0" class="space-y-1.5 max-h-32 overflow-y-auto pt-1">
-              <div v-for="(folder, idx) in permsModal.form.monitored_folders" :key="idx" class="flex items-center justify-between bg-slate-900/60 px-2.5 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-800">
+            <div v-if="permsForm.monitored_folders && permsForm.monitored_folders.length > 0" class="space-y-1.5 max-h-32 overflow-y-auto pt-1">
+              <div v-for="(folder, idx) in permsForm.monitored_folders" :key="idx" class="flex items-center justify-between bg-slate-950 px-2.5 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-800">
                 <span class="truncate font-mono">{{ folder }}</span>
                 <button @click="removeMonitoredFolder(idx)" type="button" class="text-rose-400 hover:text-rose-300 ml-2 font-bold px-1.5 py-0.5 rounded hover:bg-rose-950/40">✕</button>
               </div>
             </div>
-            <span v-else class="text-[11px] text-slate-400 block pt-0.5">Default: Automatically scans all projects on this system.</span>
+            <span v-else class="text-[11px] text-amber-400 block pt-0.5">⚠️ No project folders selected.</span>
           </div>
 
+          <!-- Detected source locations info -->
+          <div class="p-3 rounded-xl bg-slate-950 text-[11px] text-slate-400 space-y-1 border border-slate-800">
+            <div>Antigravity DB: <span class="font-mono text-slate-300">{{ systemInfo.antigravity_path }}</span></div>
+            <div>WorkTrack Storage: <span class="font-mono text-slate-300">{{ systemInfo.storage_dir }}</span></div>
+            <div v-if="lastSyncTime">Last Synchronization: <span class="font-semibold text-slate-200">{{ lastSyncTime }}</span></div>
+          </div>
         </div>
 
-        <div class="flex justify-end gap-3 pt-3 border-t border-slate-700">
-          <button @click="permsModal.show = false" class="px-4 py-2 rounded-lg bg-slate-700 text-xs font-semibold text-slate-300 hover:bg-slate-600">
-            Cancel
+        <div class="flex items-center justify-between pt-3 border-t border-slate-700">
+          <button 
+            @click="resetPermissions" 
+            type="button" 
+            class="text-xs text-rose-400 hover:text-rose-300 underline font-medium">
+            Reset to Onboarding Wizard
           </button>
-          <button @click="savePermissionsAndScan" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-bold text-white flex items-center gap-2 shadow-lg shadow-emerald-600/25">
-            <span>🛡️</span> Grant Permission & Analyze Tasks ➔
-          </button>
+
+          <div class="flex gap-2">
+            <button @click="settingsModal.show = false" class="px-4 py-2 rounded-lg bg-slate-700 text-xs font-semibold text-slate-300 hover:bg-slate-600">
+              Close
+            </button>
+            <button @click="saveSettingsAndClose" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white shadow-lg transition">
+              Save Changes
+            </button>
+          </div>
         </div>
       </div>
     </div>
 
   </div>
 
-  <script src="/static/app.js?v=20261105_05"></script>
+  <script src="/static/app.js?v=20261117_01"></script>
 </body>
-
-
-
 </html>
