@@ -23,3 +23,7 @@ cloudflared
 # OS artifacts
 .DS_Store
 Thumbs.db
+
+# Untracked personal portfolio assets
+portfolio/
+portfolio-*.png
