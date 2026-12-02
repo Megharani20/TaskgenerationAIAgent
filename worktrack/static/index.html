@@ -44,6 +44,12 @@
             class="px-4 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5">
             <span>📊</span> Saturday Weekly
           </button>
+          <button 
+            @click="viewMode = 'octa'"
+            :class="viewMode === 'octa' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'"
+            class="px-4 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5">
+            <span>🚀</span> Octa Sync
+          </button>
         </div>
 
         <!-- Top Right Actions -->
@@ -658,6 +664,245 @@
           </div>
         </div>
 
+        <!-- OCTA SYNC VIEW -->
+        <div v-if="viewMode === 'octa'" class="space-y-6">
+
+          <!-- Header Card -->
+          <div class="bg-slate-800/60 border border-emerald-500/30 rounded-2xl p-6 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-700/70 pb-4">
+              <div>
+                <h2 class="text-lg font-extrabold text-white flex items-center gap-2">
+                  <span>🚀</span> Octa Task Updater (Pre-Sync Verification)
+                </h2>
+                <p class="text-xs text-slate-400 mt-0.5">
+                  Upload your Excel/CSV task sheet, filter out personal/non-official items, verify every field, and update Octa safely.
+                </p>
+              </div>
+              <button 
+                @click="loadDefaultOctaSample"
+                type="button"
+                class="px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold transition">
+                📋 Load Oct 4 – Nov 28 Sheet
+              </button>
+            </div>
+
+            <!-- Defaults & Upload Controls -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Start Date Filter</label>
+                <input v-model="octa.defaults.start_date" type="date" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Project (All Tasks)</label>
+                <input v-model="octa.defaults.default_project" type="text" placeholder="HMS" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-mono">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Task User / Completed By</label>
+                <input v-model="octa.defaults.default_user" type="text" placeholder="med@weassist.co.in" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-mono">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 mb-1">Timeline Mode</label>
+                <div class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-emerald-300 font-medium">
+                  Dates Only (No Hours)
+                </div>
+              </div>
+            </div>
+
+            <!-- File Upload or CSV Paste -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
+              <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-700 space-y-2">
+                <label class="block text-xs font-semibold text-slate-200">Option A: Upload Excel (.xlsx) or CSV File</label>
+                <input 
+                  type="file" 
+                  accept=".xlsx,.csv" 
+                  @change="handleOctaFileUpload"
+                  class="block w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500 cursor-pointer">
+                <span class="text-[11px] text-slate-500 block">Reads Date & Task / Updates columns automatically.</span>
+              </div>
+
+              <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-700 space-y-2">
+                <div class="flex items-center justify-between">
+                  <label class="block text-xs font-semibold text-slate-200">Option B: Paste CSV Text</label>
+                  <button @click="parseOctaCsvText" type="button" class="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold rounded-lg transition">
+                    Parse Pasted CSV
+                  </button>
+                </div>
+                <textarea 
+                  v-model="octa.csvText" 
+                  rows="2" 
+                  placeholder="Paste Date,Task / Updates CSV rows here..."
+                  class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-[11px] text-slate-300 font-mono focus:outline-none focus:border-emerald-500 resize-none"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- Stats & Review Table -->
+          <div v-if="octa.items.length > 0" class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-800/50 p-4 rounded-2xl border border-slate-800">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300">In Range: <strong class="text-white">{{ octa.items.length }}</strong></span>
+                <span class="px-2.5 py-1 rounded-lg bg-emerald-950/50 border border-emerald-500/30 text-emerald-300">Selected: <strong>{{ octaSelectedCount }}</strong></span>
+                <span class="px-2.5 py-1 rounded-lg bg-amber-950/50 border border-amber-500/30 text-amber-300">Mixed/Cleaned: <strong>{{ octa.stats.mixed_cleaned || 0 }}</strong></span>
+                <span class="px-2.5 py-1 rounded-lg bg-rose-950/50 border border-rose-500/30 text-rose-300">SmartBiz Excluded: <strong>{{ octa.stats.excluded_smartbiz || 0 }}</strong></span>
+                <span class="px-2.5 py-1 rounded-lg bg-rose-950/50 border border-rose-500/30 text-rose-300">Personal Excluded: <strong>{{ octa.stats.excluded_personal || 0 }}</strong></span>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <button @click="setOctaSelection('official')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 font-semibold">
+                  Select Official HMS Only
+                </button>
+                <button @click="setOctaSelection('none')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-400 font-semibold">
+                  Uncheck All
+                </button>
+              </div>
+            </div>
+
+            <!-- Review List -->
+            <div class="space-y-3 max-h-[550px] overflow-y-auto pr-1">
+              <div v-for="(item, idx) in octa.items" :key="idx"
+                   class="p-4 rounded-2xl border transition-all space-y-3"
+                   :class="item.include ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-900/50 border-slate-800/80 opacity-75'">
+                
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div class="flex items-center gap-3">
+                    <input type="checkbox" v-model="item.include" class="w-4 h-4 rounded text-emerald-600 focus:ring-0 cursor-pointer">
+                    <span class="font-mono text-xs font-bold text-indigo-300">{{ item.date }}</span>
+                    <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider"
+                          :class="{
+                            'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30': item.classification === 'official',
+                            'bg-amber-500/20 text-amber-300 border border-amber-500/30': item.classification === 'mixed_cleaned',
+                            'bg-rose-500/20 text-rose-400 border border-rose-500/30': item.classification === 'excluded_personal' || item.classification === 'excluded_smartbiz'
+                          }">
+                      {{ item.classification.replace('_', ' ') }}
+                    </span>
+                    <span v-if="item.task_size" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                      ⏱️ {{ item.task_size }}
+                    </span>
+                    <span class="text-[11px] text-slate-400">{{ item.reason }}</span>
+                  </div>
+
+                  <div v-if="item.sync_status && item.sync_status !== 'pending'" class="text-[11px] font-mono px-2 py-0.5 rounded"
+                       :class="item.sync_status === 'error' ? 'bg-rose-950 text-rose-300' : 'bg-emerald-950 text-emerald-300'">
+                    {{ item.octa_task_id ? item.octa_task_id + ': ' : '' }}{{ item.sync_message || item.sync_status }}
+                  </div>
+                </div>
+
+                <!-- Editable Octa Fields -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                  <div class="lg:col-span-2">
+                    <label class="block text-[10px] text-slate-400 mb-0.5">Subject</label>
+                    <input v-model="item.subject" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-slate-400 mb-0.5">Project</label>
+                    <input v-model="item.project" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-slate-400 mb-0.5">Expected Start Date</label>
+                    <input v-model="item.exp_start_date" type="date" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-indigo-300 mb-0.5">Expected End Date</label>
+                    <input v-model="item.exp_end_date" type="date" class="w-full bg-slate-950 border border-indigo-500/40 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-emerald-300 mb-0.5">Actual End / Completed On</label>
+                    <input v-model="item.completed_on" type="date" class="w-full bg-slate-950 border border-emerald-500/40 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="block text-[10px] text-slate-400 mb-0.5">Choose User / Completed By</label>
+                    <input v-model="item.completed_by" @change="item.task_user = item.completed_by" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-[10px] text-slate-400 mb-0.5">Task Description (sent to Octa)</label>
+                  <textarea v-model="item.description" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 resize-none"></textarea>
+                </div>
+
+                <div v-if="item.classification === 'mixed_cleaned' || item.classification === 'excluded_smartbiz'" class="text-[11px] text-slate-500 bg-slate-950/60 px-3 py-1.5 rounded-lg border border-slate-800/80">
+                  <strong class="text-slate-400">Original Log:</strong> {{ item.original_text }}
+                </div>
+              </div>
+            </div>
+
+            <!-- Octa Connection & Sync Controls -->
+            <div class="bg-slate-800/80 border border-indigo-500/30 rounded-2xl p-6 space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-700/70 pb-3">
+                <div>
+                  <h3 class="font-bold text-sm text-white">🔐 Octa Connection & Controlled Sync</h3>
+                  <p class="text-[11px] text-slate-400">Credentials stay in browser/memory only for this session and are never stored on disk.</p>
+                </div>
+                <span v-if="octa.connInfo.connected" class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
+                  🟢 Connected as {{ octa.connInfo.logged_user }}
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 mb-1">Octa Base URL</label>
+                  <input v-model="octa.auth.base_url" type="text" placeholder="https://octa.weassist.co.in" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 mb-1">Authentication Method</label>
+                  <select v-model="octa.auth.auth_mode" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                    <option value="token">API Key & Secret (Recommended)</option>
+                    <option value="password">Email / Username & Password</option>
+                  </select>
+                </div>
+                <div v-if="octa.auth.auth_mode === 'token'" class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-300 mb-1">API Key</label>
+                    <input v-model="octa.auth.api_key" type="text" placeholder="API Key" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-500">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-300 mb-1">API Secret</label>
+                    <input v-model="octa.auth.api_secret" type="password" placeholder="API Secret" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-500">
+                  </div>
+                </div>
+                <div v-else class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-300 mb-1">Email / User</label>
+                    <input v-model="octa.auth.username" type="text" placeholder="med@weassist.co.in" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-500">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-300 mb-1">Password</label>
+                    <input v-model="octa.auth.password" type="password" placeholder="Password" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-500">
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="octa.connInfo.connected" class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 space-y-1">
+                <div>Detected Choose/Task User field: <strong class="text-slate-200 font-mono">{{ octa.connInfo.task_user_field || 'Standard ToDo / None custom' }}</strong></div>
+                <div>Resolved HMS Project Link ID: <strong class="text-emerald-300 font-mono">{{ octa.connInfo.hms_project_id || 'HMS' }}</strong></div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-end gap-3 pt-2">
+                <button 
+                  @click="testOctaConnection" 
+                  :disabled="octa.busy"
+                  class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold transition disabled:opacity-50">
+                  🔌 Test Connection
+                </button>
+                <button 
+                  @click="runOctaSync(true)" 
+                  :disabled="octa.busy || octaSelectedCount === 0"
+                  class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition disabled:opacity-50">
+                  🧪 Dry-Run Preview ({{ octaSelectedCount }})
+                </button>
+                <button 
+                  @click="runOctaSync(false)" 
+                  :disabled="octa.busy || octaSelectedCount === 0"
+                  class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/25 transition disabled:opacity-50">
+                  🚀 Sync Approved Tasks to Octa ({{ octaSelectedCount }})
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
       </div>
 
     </main>
@@ -860,6 +1105,6 @@
 
   </div>
 
-  <script src="/static/app.js?v=20261117_01"></script>
+  <script src="/static/app.js?v=20261202_01"></script>
 </body>
 </html>

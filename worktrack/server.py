@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from worktrack.config import REPORTS_DIR, SERVER_HOST, SERVER_PORT, ENABLE_BACKGROUND_LOOP, ACCESS_PIN
+from worktrack.config import BASE_DIR, REPORTS_DIR, SERVER_HOST, SERVER_PORT, ENABLE_BACKGROUND_LOOP, ACCESS_PIN
 from worktrack.database import (
     init_db,
     get_tasks_by_date,
@@ -29,6 +29,7 @@ from worktrack.scheduler.runner import WorkTrackRunner
 from worktrack.reports.excel_generator import ExcelReportGenerator
 from worktrack.reports.markdown_generator import MarkdownReportGenerator
 from worktrack.reports.pdf_generator import HTMLReportGenerator
+from worktrack.octa_sync import parse_tasks_from_csv_text, parse_tasks_from_xlsx_b64, OctaClient
 
 init_db()
 
@@ -376,6 +377,132 @@ def export_html(type: str = "daily", date: Optional[str] = None, week_start: Opt
     gen.generate(data, out_file)
     with open(out_file, "r", encoding="utf-8") as f:
         return f.read()
+
+class OctaParseRequest(BaseModel):
+    csv_text: Optional[str] = None
+    xlsx_base64: Optional[str] = None
+    start_date: Optional[str] = "2026-10-04"
+    default_project: Optional[str] = "HMS"
+    default_user: Optional[str] = "med@weassist.co.in"
+
+class OctaTestRequest(BaseModel):
+    base_url: str
+    auth_mode: str = "token"
+    api_key: Optional[str] = ""
+    api_secret: Optional[str] = ""
+    username: Optional[str] = ""
+    password: Optional[str] = ""
+
+class OctaSyncRequest(BaseModel):
+    base_url: str
+    auth_mode: str = "token"
+    api_key: Optional[str] = ""
+    api_secret: Optional[str] = ""
+    username: Optional[str] = ""
+    password: Optional[str] = ""
+    dry_run: bool = True
+    tasks: List[Dict[str, Any]]
+
+@app.get("/api/octa/local-draft")
+def get_octa_local_draft(
+    start_date: str = "2026-10-04",
+    default_project: str = "HMS",
+    default_user: str = "med@weassist.co.in",
+):
+    draft_path = BASE_DIR / "data" / "octa_tasks_oct_nov.csv"
+    if not draft_path.exists():
+        raise HTTPException(status_code=404, detail="No local Octa CSV draft found. Upload an Excel or CSV file instead.")
+    csv_text = draft_path.read_text(encoding="utf-8")
+    return parse_tasks_from_csv_text(
+        csv_text,
+        start_date=start_date,
+        default_project=default_project,
+        default_user=default_user,
+    )
+
+@app.post("/api/octa/parse")
+def parse_octa_tasks(req: OctaParseRequest):
+    """
+    Parses CSV text or base64-encoded XLSX workbook, filters by start_date,
+    and classifies rows into official, mixed_cleaned, excluded_smartbiz, and excluded_personal.
+    """
+    if req.xlsx_base64:
+        return parse_tasks_from_xlsx_b64(
+            req.xlsx_base64,
+            start_date=req.start_date or "2026-10-04",
+            default_project=req.default_project or "HMS",
+            default_user=req.default_user or "med@weassist.co.in",
+        )
+    if req.csv_text:
+        return parse_tasks_from_csv_text(
+            req.csv_text,
+            start_date=req.start_date or "2026-10-04",
+            default_project=req.default_project or "HMS",
+            default_user=req.default_user or "med@weassist.co.in",
+        )
+    raise HTTPException(status_code=400, detail="Provide either csv_text or xlsx_base64.")
+
+@app.post("/api/octa/test")
+def test_octa_connection(req: OctaTestRequest):
+    """
+    Tests Octa (Frappe/ERPNext) authentication and inspects Task DocType fields & Projects.
+    Credentials are never saved to disk.
+    """
+    try:
+        client = OctaClient(
+            base_url=req.base_url,
+            auth_mode=req.auth_mode,
+            api_key=req.api_key or "",
+            api_secret=req.api_secret or "",
+            username=req.username or "",
+            password=req.password or "",
+        )
+        return client.test_connection()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/octa/sync")
+def sync_octa_tasks(req: OctaSyncRequest):
+    """
+    Executes either a dry-run preview or actual Octa Task creation + ToDo closing + Completed update.
+    Only processes tasks explicitly marked include=True.
+    """
+    selected = [t for t in req.tasks if t.get("include")]
+    if not selected:
+        raise HTTPException(status_code=400, detail="No tasks selected for Octa sync.")
+
+    try:
+        client = OctaClient(
+            base_url=req.base_url,
+            auth_mode=req.auth_mode,
+            api_key=req.api_key or "",
+            api_secret=req.api_secret or "",
+            username=req.username or "",
+            password=req.password or "",
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Authentication failed: {str(e)}")
+
+    results = []
+    success_count = 0
+    error_count = 0
+
+    for t in selected:
+        try:
+            res = client.sync_task(t, dry_run=req.dry_run)
+            results.append({"date": t.get("date"), "subject": t.get("subject"), "ok": True, **res})
+            success_count += 1
+        except Exception as e:
+            results.append({"date": t.get("date"), "subject": t.get("subject"), "ok": False, "error": str(e)})
+            error_count += 1
+
+    return {
+        "dry_run": req.dry_run,
+        "total": len(selected),
+        "success_count": success_count,
+        "error_count": error_count,
+        "results": results,
+    }
 
 # Mount frontend static files
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")

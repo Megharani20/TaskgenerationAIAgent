@@ -67,6 +67,39 @@ createApp({
       show: false
     });
 
+    // Octa Sync State
+    const octa = ref({
+      busy: false,
+      csvText: '',
+      items: [],
+      stats: {},
+      defaults: {
+        start_date: '2026-10-04',
+        default_project: 'HMS',
+        default_user: 'med@weassist.co.in'
+      },
+      auth: {
+        base_url: 'https://octa.weassist.co.in',
+        auth_mode: 'token',
+        api_key: '',
+        api_secret: '',
+        username: 'med@weassist.co.in',
+        password: ''
+      },
+      connInfo: {
+        connected: false,
+        logged_user: '',
+        task_user_field: '',
+        hms_project_id: '',
+        projects: [],
+        recent_tasks: []
+      }
+    });
+
+    const octaSelectedCount = computed(() => {
+      return (octa.value.items || []).filter(x => x.include).length;
+    });
+
     const showToast = (message, type = 'success') => {
       toast.value = { show: true, message, type };
       setTimeout(() => {
@@ -460,6 +493,160 @@ createApp({
       }
     };
 
+    // Octa Sync Handlers
+    const loadDefaultOctaSample = async () => {
+      try {
+        const d = octa.value.defaults;
+        const params = new URLSearchParams({
+          start_date: d.start_date || '2026-10-04',
+          default_project: d.default_project || 'HMS',
+          default_user: d.default_user || 'med@weassist.co.in'
+        });
+        const res = await apiFetch(`/api/octa/local-draft?${params.toString()}`);
+        const data = await res.json();
+        octa.value.items = data.items || [];
+        octa.value.stats = data.stats || {};
+        showToast(`Loaded ${octa.value.items.length} tasks from ${d.start_date} onward for review`, 'success');
+      } catch (err) {
+        showToast('Could not load local draft: ' + err.message, 'error');
+      }
+    };
+
+    const parseOctaCsvText = async () => {
+      if (!octa.value.csvText.trim()) {
+        showToast('Please paste CSV text first.', 'error');
+        return;
+      }
+      try {
+        const res = await apiFetch('/api/octa/parse', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            csv_text: octa.value.csvText,
+            ...octa.value.defaults
+          })
+        });
+        const data = await res.json();
+        octa.value.items = data.items || [];
+        octa.value.stats = data.stats || {};
+        showToast(`Parsed ${octa.value.items.length} tasks for verification`, 'success');
+      } catch (err) {
+        showToast('Failed to parse CSV: ' + err.message, 'error');
+      }
+    };
+
+    const handleOctaFileUpload = async (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const isXlsx = file.name.toLowerCase().endsWith('.xlsx');
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const payload = { ...octa.value.defaults };
+          if (isXlsx) {
+            payload.xlsx_base64 = reader.result;
+          } else {
+            payload.csv_text = reader.result;
+          }
+          const res = await apiFetch('/api/octa/parse', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          octa.value.items = data.items || [];
+          octa.value.stats = data.stats || {};
+          showToast(`Loaded ${octa.value.items.length} tasks from ${file.name}`, 'success');
+        } catch (err) {
+          showToast('File parse failed: ' + err.message, 'error');
+        }
+      };
+      if (isXlsx) {
+        reader.readAsDataURL(file);
+      } else {
+        reader.readAsText(file);
+      }
+    };
+
+    const setOctaSelection = (mode) => {
+      for (const item of octa.value.items) {
+        if (mode === 'official') {
+          item.include = item.classification === 'official' || item.classification === 'mixed_cleaned';
+        } else if (mode === 'none') {
+          item.include = false;
+        }
+      }
+    };
+
+    const testOctaConnection = async () => {
+      if (!octa.value.auth.base_url.trim()) {
+        showToast('Enter Octa Base URL first', 'error');
+        return;
+      }
+      octa.value.busy = true;
+      try {
+        const res = await apiFetch('/api/octa/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(octa.value.auth)
+        });
+        const data = await res.json();
+        octa.value.connInfo = data;
+        showToast(`Connected to Octa as ${data.logged_user}`, 'success');
+      } catch (err) {
+        octa.value.connInfo = { connected: false, logged_user: '', task_user_field: '', projects: [] };
+        showToast('Octa connection failed: ' + err.message, 'error');
+      } finally {
+        octa.value.busy = false;
+      }
+    };
+
+    const runOctaSync = async (dryRun) => {
+      if (!octa.value.auth.base_url.trim()) {
+        showToast('Enter Octa Base URL first', 'error');
+        return;
+      }
+      if (!dryRun && !confirm(`Update ${octaSelectedCount.value} approved task(s) in Octa now?`)) {
+        return;
+      }
+      octa.value.busy = true;
+      try {
+        const res = await apiFetch('/api/octa/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...octa.value.auth,
+            dry_run: dryRun,
+            tasks: octa.value.items
+          })
+        });
+        const data = await res.json();
+        // Map results back onto rows by index of selected items
+        const selected = octa.value.items.filter(x => x.include);
+        (data.results || []).forEach((r, i) => {
+          if (selected[i]) {
+            if (!r.ok) {
+              selected[i].sync_status = 'error';
+              selected[i].sync_message = r.error || 'Error';
+            } else if (r.dry_run) {
+              selected[i].sync_status = 'dry_run';
+              selected[i].sync_message = 'Preview OK';
+            } else {
+              selected[i].sync_status = 'synced';
+              selected[i].octa_task_id = r.task_id || '';
+              selected[i].sync_message = `${r.action} (ToDos closed: ${r.todos_closed})`;
+            }
+          }
+        });
+        const modeLabel = dryRun ? 'Dry-run preview' : 'Octa sync';
+        showToast(`${modeLabel}: ${data.success_count} succeeded, ${data.error_count} failed`, data.error_count ? 'error' : 'success');
+      } catch (err) {
+        showToast('Octa sync failed: ' + err.message, 'error');
+      } finally {
+        octa.value.busy = false;
+      }
+    };
+
     onMounted(async () => {
       await loadPermissions();
     });
@@ -483,6 +670,8 @@ createApp({
       weeklySummary,
       modal,
       settingsModal,
+      octa,
+      octaSelectedCount,
       stats,
       groupedTasks,
       weeklyGroupedTasks,
@@ -506,7 +695,13 @@ createApp({
       saveSummary,
       loadWeeklyReport,
       saveWeeklySummary,
-      copyMarkdown
+      copyMarkdown,
+      loadDefaultOctaSample,
+      parseOctaCsvText,
+      handleOctaFileUpload,
+      setOctaSelection,
+      testOctaConnection,
+      runOctaSync
     };
   }
 }).mount('#app');
